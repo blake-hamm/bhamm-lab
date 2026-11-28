@@ -32,7 +32,9 @@ spec:
                     port: http
         postgresql:
           enabled: true
-          storageSize: 5Gi
+          # 5Gi filled on 2026-11-28 (spend logs, no retention). ~262MiB/day
+          # growth; 30d retention steady state is ~8Gi + WAL.
+          storageSize: 20Gi
           backup:
             enabled: true
           restore:

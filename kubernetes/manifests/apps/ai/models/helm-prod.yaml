@@ -205,6 +205,10 @@ spec:
                 enforce_user_param: False
                 store_model_in_db: True
                 store_prompts_in_spend_logs: True
+                # Nothing pruned LiteLLM_SpendLogs by default; the 5Gi volume
+                # filled on 2026-11-28. Cleanup job only registers when a
+                # retention period is set (litellm 1.108.0).
+                maximum_spend_logs_retention_period: "30d"
                 health_check_interval: 1800
                 disable_model_info_refresh: True
               router_settings:
