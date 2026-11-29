@@ -51,6 +51,8 @@ spec:
                   key: INGEST_TOKEN
             - name: VM_URL
               value: http://health-vm-victoria-metrics-single-server.health.svc:8428
+            - name: MEMORY_LIMIT_MIB
+              value: "1024"
           # /healthz is auth-free and never touches VictoriaMetrics: a VM blip
           # must surface as a 502 on ingest, not as an unready pod.
           readinessProbe:
@@ -80,7 +82,7 @@ spec:
           resources:
             requests:
               cpu: 50m
-              memory: 256Mi
+              memory: 512Mi
             limits:
               cpu: 1
               memory: 1Gi
