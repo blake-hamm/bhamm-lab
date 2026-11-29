@@ -68,17 +68,22 @@ spec:
             initialDelaySeconds: 10
             periodSeconds: 20
             timeoutSeconds: 3
-            failureThreshold: 3
-          # 128Mi request: measured peak RSS of the full stream-translate-
-          # serialise path on a real 13.7 MB export (92,357 points) is ~115 MB.
-          # 512Mi limit leaves room for an HAE range with workouts attached.
+            failureThreshold: 6
+            # Measured on the daily "Previous 7 Days" body (204.5 MiB): CPU was the wall,
+            # not memory. The container was pinned at exactly 0.5002 cores with 48% of CFS
+            # periods throttled, and the liveness probe SIGKILLed it twice mid-body (~98 s
+            # and ~109 s in, reason Error, exit 137 - not OOMKilled), so zero requests
+            # completed. Memory sat at 730/1024 MiB: explicitly not the constraint. One
+            # whole core removes the throttle (written as the integer 1 - 1000m makes
+            # Argo compare unequal against the canonicalised value forever); 1Gi stays as
+            # headroom, not a requirement.
           resources:
             requests:
               cpu: 50m
-              memory: 128Mi
+              memory: 256Mi
             limits:
-              cpu: 500m
-              memory: 512Mi
+              cpu: 1
+              memory: 1Gi
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001
