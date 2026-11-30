@@ -7,7 +7,7 @@
 # environment under /opt/data that the sealed payload never selects, so the plugin
 # fails with ModuleNotFoundError: No module named 'hindsight_client' after every
 # restart. Baking them into the image is what makes memory survive pod restarts.
-FROM nousresearch/hermes-agent:v0.23.1
+FROM nousresearch/hermes-agent:v0.23.5
 
 # The image ships uv under a version-suffixed path; resolve it instead of pinning.
 RUN set -eux; \
