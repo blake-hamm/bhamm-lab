@@ -15,13 +15,18 @@ spec:
   # public ('cannot get digest for revision 0.10.2 ... denied'); git tag pin
   # is equivalent — chart source verified byte-identical render vs the OCI
   # chart 0.10.2. `chart:` field omitted intentionally (index-repos only).
+  # FOUR pins move together on a version bump: targetRevision, valuesObject
+  # version, api.image.tag and controlPlane.image.tag. The image line is
+  # `.Values.api.image.tag | default .Values.version | default .Chart.AppVersion`,
+  # so a bare targetRevision bump is a silent no-op, and dropping only the tag
+  # still renders the OLD full image because values.version wins.
   source:
     repoURL: https://github.com/vectorize-io/hindsight
-    targetRevision: v0.10.2
+    targetRevision: v1.3.0
     path: helm/hindsight
     helm:
       valuesObject:
-        version: "0.10.2"
+        version: "1.3.0"
         existingSecret: hindsight-external-secret
         # DB = dedicated CNPG cluster from hindsight-common (barman-backed).
         postgresql:
@@ -35,7 +40,7 @@ spec:
           replicaCount: 1
           image:
             repository: ghcr.io/vectorize-io/hindsight-api
-            tag: 0.10.2-slim
+            tag: 1.3.0-slim
             pullPolicy: IfNotPresent
           # Slim image = no local ML deps (torch/sentence-transformers/flashrank
           # are excluded build-time); embeddings+reranking are external providers.
@@ -52,6 +57,16 @@ spec:
             HINDSIGHT_API_LLM_PROVIDER: openai
             HINDSIGHT_API_LLM_BASE_URL: http://litellm.litellm.svc.cluster.local:4000/v1
             HINDSIGHT_API_LLM_MODEL: qwen-38-27b
+            # 1.2.0 removed provider-native tool calling: every LLM call now sends a
+            # response schema. HINDSIGHT_API_LLM_STRUCTURED_OUTPUT_IN_PROMPT is
+            # DELIBERATELY unset (default false = send `response_format: json_schema`):
+            # qwen-38-27b behind LiteLLM honours native json_schema (guided decoding),
+            # verified live against litellm.bhamm-lab.com. Only set it to "true" if the
+            # backend starts rejecting response_format.
+            # 1.3.0 flips DEFAULT_ENABLE_KB to true; keep it off to preserve 0.10.2
+            # behaviour until knowledge banks are actually wanted (they add routes,
+            # tables and a control-plane surface).
+            HINDSIGHT_API_ENABLE_KB: "false"
             # Embeddings: qwen-embed (Qwen3-Embedding-8B, 4096-dim -> vchord).
             HINDSIGHT_API_EMBEDDINGS_PROVIDER: litellm
             HINDSIGHT_API_EMBEDDINGS_LITELLM_API_BASE: http://litellm.litellm.svc.cluster.local:4000
@@ -99,23 +114,90 @@ spec:
             # reflect inherits the global value when it is present and loses its own
             # 30s deadline (chat requests then hang for many minutes).
             HINDSIGHT_API_RETAIN_LLM_TIMEOUT: "700"
+          # Chart renders this only from 1.3.0 (`{{- with .Values.api.startupProbe }}`);
+          # liveness/readiness stay suppressed until it passes, so a cold start is
+          # waited out instead of restart-looped. 72 x 5s = 6 min: healthy boots are
+          # 14-17s, a cold qwen-38-27b load 180-300s, and KubeElasti holds client
+          # requests up to reqTimeout 600.
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: 8888
+            periodSeconds: 5
+            failureThreshold: 72 # 6 min budget
+            timeoutSeconds: 3
         worker:
           enabled: false
         controlPlane:
           enabled: true
           image:
             repository: ghcr.io/vectorize-io/hindsight-control-plane
-            tag: 0.10.2
+            tag: 1.3.0
             pullPolicy: IfNotPresent
           # Fleet sweep #361: control plane is near-idle; chart default 250m/512Mi was over.
           resources:
             requests: {cpu: 50m, memory: 128Mi}
             limits: {cpu: 500m, memory: 512Mi}
-        # Reranker: chart-rendered CPU TEI (cross-encoder/ms-marco-MiniLM-L-6-v2);
-        # chart auto-wires HINDSIGHT_API_RERANKER_PROVIDER=tei + TEI_URL on the api.
+        # Reranker: chart-rendered CPU TEI on hindsight-ai/hs-rerank-1, the model
+        # Hindsight shipped as its default at 1.2.0 (114M params, base
+        # jhu-clsp/mmBERT-small, 8 languages, 8192-token pairs, MIT licence, int8
+        # ONNX for TEI's CPU image). Only 15M of those params are the transformer,
+        # so a pass costs about what MiniLM-L-6 costs; the ONNX file is 161 MB vs
+        # ~80 MB. It is a pure query-time scorer: it orders recall candidates and
+        # nothing it computes is written back, so stored memories and their
+        # embeddings are unaffected by the switch.
+        # Chart auto-wires HINDSIGHT_API_RERANKER_PROVIDER=tei + TEI_URL on the api;
+        # HINDSIGHT_API_RERANKER_1_PROVIDER=rrf (env above) is the failover member,
+        # so recall keeps the fusion order while TEI restarts to fetch the weights.
         tei:
           reranker:
             enabled: true
+            model: "hindsight-ai/hs-rerank-1"
+            # Tag is explicit on purpose: the chart default is cpu-1.8.3, an
+            # upstream bug we inherited. TEI 1.8.x asks this repo for files the
+            # hs-rerank-1 layout does not have (onnx/model.onnx_data,
+            # 1_Pooling/config.json) — all 404 at warmup, then liveness SIGKILLs
+            # the pod (exit 137, CrashLoopBackOff, 3+ restarts). cpu-1.9.3 is
+            # the CPU image the hs-rerank-1 model card pairs with, and it loads
+            # this ONNX layout. Recheck against the model card before bumping.
+            image:
+              repository: ghcr.io/huggingface/text-embeddings-inference
+              tag: cpu-1.9.3
+              pullPolicy: IfNotPresent
+            # WHY 4Gi: hs-rerank-1's int8 ONNX warmup peaked 1862 MiB working set
+            # and was still climbing when the chart's 2Gi default OOMKilled it
+            # (exit 137, CrashLoopBackOff since 19:11Z, 5 restarts). Warmup does
+            # not fit in 2Gi; 3Gi leaves no margin on a curve still rising. Requests
+            # and the CPU limit stay at the chart defaults (500m/1Gi, 2000m).
+            # Live headroom at commit time: prod-talos-worker-1 had 9.3 GiB
+            # MemAvailable of 16.3 GiB, so 4Gi is honorably schedulable.
+            # WHY the envelope (TEI 1.9.3) is split between the two knobs:
+            # (1) MAX_BATCH_TOKENS=4096 is the WARMUP FIX — do not touch it. At
+            #     the default 16384 (quadratic attention over the 8192-token
+            #     window) the pod OOMKilled instantly at 4Gi: cgroup working set
+            #     never sampled above 176 MiB, so one instantaneous warmup/
+            #     forward allocation exceeded 4GiB (exit 137 before any log line
+            #     after "Warming up model"). Forwards stay bounded by this
+            #     token budget whatever the queue depth is.
+            # (2) MAX_CONCURRENT_REQUESTS=512 (the TEI default) is NOT a memory
+            #     knob: permits are a semaphore with no allocation attached, and
+            #     the api's TEI cross-encoder client issues ONE /rerank request
+            #     PER CANDIDATE (~300 per recall). At 16 permits that produced
+            #     1947 "no permits available" rejections on this pod, 18x HTTP
+            #     429 "Model is overloaded" on the api, and 4x fallback to fusion
+            #     — hs-rerank-1 never scored a live candidate — while only
+            #     adding queue depth. The ONNX CPU backend caps
+            #     max_batch_requests at 8 regardless.
+            # Helm values maps REPLACE, so the chart's PAYLOAD_LIMIT and
+            # MAX_CLIENT_BATCH_SIZE are restated here alongside the two keys.
+            env:
+              PAYLOAD_LIMIT: "10000000"
+              MAX_CLIENT_BATCH_SIZE: "256"
+              MAX_BATCH_TOKENS: "4096"
+              MAX_CONCURRENT_REQUESTS: "512"
+            resources:
+              requests: {cpu: 500m, memory: 1Gi}
+              limits: {cpu: 2000m, memory: 4Gi}
           embedding:
             enabled: false
         metrics:
