@@ -10,7 +10,7 @@ spec:
   source:
     repoURL: https://codeberg.org/blake-hamm/bhamm-lab.git
     # TEMP test flip (hindsight 1.3.0) — back to main in the Argo UI at merge.
-    targetRevision: feature/hindsight-1.3-upgrade
+    targetRevision: main
     path: kubernetes/manifests/apps
     directory:
       recurse: true
