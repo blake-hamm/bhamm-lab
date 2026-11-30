@@ -67,6 +67,38 @@ spec:
             HINDSIGHT_API_RERANKER_1_PROVIDER: rrf
             HINDSIGHT_API_EMBEDDINGS_RETRY_BUDGET: "180"
             HINDSIGHT_API_EMBEDDINGS_MAX_RETRIES: "6"
+            # Service-side tuning for one small local model (see docker/docs-site
+            # docs/ai/hindsight.md). Upstream defaults assume a cloud API: 32
+            # concurrent LLM calls, 4 attempts per call (retries 3), 3 consolidation
+            # attempts, 4 worker executions — one retain could fan into ~16 upstream
+            # requests against a single GPU box and starve itself into the 120s
+            # timeout, so every retain failed. Global 4 (not 3): retain 2 +
+            # consolidation 1 must not sum to the whole pool, or reflect — the only
+            # interactive path that needs a permit — queues behind background work
+            # with no timeout. The 4th permit is one background work cannot take.
+            HINDSIGHT_API_LLM_MAX_CONCURRENT: "4"
+            HINDSIGHT_API_RETAIN_LLM_MAX_CONCURRENT: "2"
+            HINDSIGHT_API_CONSOLIDATION_LLM_MAX_CONCURRENT: "1"
+            HINDSIGHT_API_CONSOLIDATION_LLM_PARALLELISM: "1"
+            HINDSIGHT_API_CONSOLIDATION_LLM_BATCH_SIZE: "2"
+            # Collapse the retry stack to one layer: LLM_MAX_RETRIES=1 is 2 attempts
+            # (range(n+1)); CONSOLIDATION_MAX_ATTEMPTS=1 is 1 attempt — never 0,
+            # which silently does zero LLM calls per batch;
+            # CONSOLIDATION_LLM_MAX_RETRIES=0 is 1 attempt, not infinite;
+            # WORKER_MAX_RETRIES=1 is 2 executions, 300s apart (fixed gap, not
+            # exponential) instead of 4 executions 60s apart.
+            HINDSIGHT_API_LLM_MAX_RETRIES: "1"
+            HINDSIGHT_API_CONSOLIDATION_LLM_MAX_RETRIES: "0"
+            HINDSIGHT_API_CONSOLIDATION_MAX_ATTEMPTS: "1"
+            HINDSIGHT_API_WORKER_MAX_RETRIES: "1"
+            HINDSIGHT_API_WORKER_TASK_RETRY_BACKOFF_SECONDS: "300"
+            # 700s covers a real cold start: qwen-38-27b needs 180s minimum and
+            # ~300s typical to load, qwen-38-flash-halogen at least 120s, so a model
+            # wake is waited out rather than treated as a failure. Retain-scoped on
+            # purpose — HINDSIGHT_API_LLM_TIMEOUT is deliberately NOT set, because
+            # reflect inherits the global value when it is present and loses its own
+            # 30s deadline (chat requests then hang for many minutes).
+            HINDSIGHT_API_RETAIN_LLM_TIMEOUT: "700"
         worker:
           enabled: false
         controlPlane:
