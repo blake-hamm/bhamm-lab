@@ -103,9 +103,14 @@ spec:
     auth:
       - type: kubernetes
         roles:
+          # Narrowed from wildcard SA/namespace bindings to the ESO service
+          # account only (issue #369): the ClusterSecretStore `vault-backend`
+          # is this role's sole consumer (survey 2026-11-30). Any other pod
+          # authenticating here now fails loudly with 403 instead of getting
+          # `allow_secrets`.
           - name: default
-            bound_service_account_names: "*"
-            bound_service_account_namespaces: "*"
+            bound_service_account_names: external-secrets
+            bound_service_account_namespaces: vault
             policies: allow_secrets
             ttl: 1h
           - name: sops
