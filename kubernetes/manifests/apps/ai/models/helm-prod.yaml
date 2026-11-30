@@ -12,8 +12,8 @@ spec:
     namespace: models
   source:
     repoURL: https://github.com/blake-hamm/kube-ai-stack.git
-    # Track chart main; global.litellm.extraModels landed upstream in
-    # blake-hamm/kube-ai-stack PR #76.
+    # Track chart main; the per-model model_info passthrough landed upstream in
+    # blake-hamm/kube-ai-stack PR #79.
     targetRevision: main
     path: charts/kube-ai-stack
     helm:
@@ -336,6 +336,9 @@ spec:
           - name: qwen-embed
             description: Qwen3-Embedding-8B on Arc Pro B70 (Intel LLM-Scaler vLLM, XPU) — migrated off the r9700 llama.cpp backend
             enabled: true
+            # model_info.mode makes LiteLLM's /health probe this embeddings-only deployment with an embedding call (#430)
+            model_info:
+              mode: embedding
             hostIPC: true
             pvc:
               storage: "30Gi"
