@@ -52,7 +52,7 @@ spec:
               # the Go shim keeps prompt-cache lanes isolated per role.
               - model_name: main
                 litellm_params:
-                  model: openai/deepseek-v4.1-flash
+                  model: openai/glm-5.3
                   api_base: https://opencode.ai/inference/go/openai/v1
                   api_key: os.environ/OPENCODE_API_KEY
                   extra_headers:
@@ -64,7 +64,7 @@ spec:
                   stream_timeout: 1800
               - model_name: main
                 litellm_params:
-                  model: openrouter/deepseek/deepseek-v4.1-flash
+                  model: openrouter/z-ai/glm-5.3
                   api_key: os.environ/OPENROUTER_API_KEY
                   reasoning_effort: high
                   order: 2
@@ -93,7 +93,7 @@ spec:
                   stream_timeout: 1800
               - model_name: worker
                 litellm_params:
-                  model: openrouter/deepseek/deepseek-v4.1-flash
+                  model: openrouter/deepseek/deepseek-v4.1-flash-1017
                   api_key: os.environ/OPENROUTER_API_KEY
                   reasoning_effort: low
                   order: 2
@@ -110,20 +110,20 @@ spec:
                   stream_timeout: 1800
               - model_name: smart
                 litellm_params:
-                  model: openai/glm-5.3
-                  api_base: https://opencode.ai/inference/go/openai/v1
-                  api_key: os.environ/OPENCODE_API_KEY
-                  extra_headers:
-                    x-opencode-session: bhamm-litellm-smart
-                    x-opencode-request: bhamm-litellm-smart
+                  model: openrouter/anthropic/claude-opus-5.5
+                  api_key: os.environ/OPENROUTER_API_KEY
                   reasoning_effort: high
                   order: 1
                   timeout: 1800
                   stream_timeout: 1800
               - model_name: smart
                 litellm_params:
-                  model: openrouter/z-ai/glm-5.3
-                  api_key: os.environ/OPENROUTER_API_KEY
+                  model: openai/glm-5.3
+                  api_base: https://opencode.ai/inference/go/openai/v1
+                  api_key: os.environ/OPENCODE_API_KEY
+                  extra_headers:
+                    x-opencode-session: bhamm-litellm-smart
+                    x-opencode-request: bhamm-litellm-smart
                   reasoning_effort: high
                   order: 2
                   timeout: 1800
@@ -139,7 +139,7 @@ spec:
                   stream_timeout: 1800
               - model_name: heavy
                 litellm_params:
-                  model: openai/kimi-k3
+                  model: openai/kimi-k3.1-pro
                   api_base: https://opencode.ai/inference/go/openai/v1
                   api_key: os.environ/OPENCODE_API_KEY
                   extra_headers:
@@ -151,7 +151,7 @@ spec:
                   stream_timeout: 1800
               - model_name: heavy
                 litellm_params:
-                  model: openrouter/moonshotai/kimi-k3
+                  model: openrouter/moonshotai/kimi-k3.1-pro
                   api_key: os.environ/OPENROUTER_API_KEY
                   reasoning_effort: max
                   order: 2
