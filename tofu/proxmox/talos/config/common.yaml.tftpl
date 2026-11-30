@@ -24,6 +24,11 @@ machine:
           - ppfeaturemask=0xffffffff
           - dpm=1
 %{ endif }
+%{ if gpu_power_cap_mw != null }
+  udev:
+    rules:
+      - 'SUBSYSTEM=="hwmon", ATTR{power1_cap}!="${gpu_power_cap_mw}", ATTR{power1_cap}="${gpu_power_cap_mw}"'
+%{ endif }
   network:
     hostname: ${hostname}
     nameservers: ${jsonencode(nameservers)}

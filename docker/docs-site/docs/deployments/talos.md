@@ -115,6 +115,48 @@ talosctl reboot -n <node-ip>
 kubectl wait --for=condition=Ready node/<node> && kubectl uncordon <node>
 ```
 
+## GPU Power Caps
+
+Two GPU workers run with a reduced hwmon power cap to stay inside the power and thermal budget of the `method` host:
+
+| Node                        | GPU                     | Driver | Cap                      |
+|-----------------------------|-------------------------|--------|--------------------------|
+| prod-talos-worker-amd-r9700 | AMD Radeon AI Pro R9700 | amdgpu | 210 W (firmware minimum) |
+| prod-talos-worker-intel-b70 | Intel Arc Pro B70       | xe     | 190 W                    |
+
+Decode is memory-bandwidth-bound, so these caps cost a few percent of tokens per second while removing the sustained 300 W / 230 W draw. 210 W is the R9700's `power1_cap_min`; an out-of-range value is rejected with `EINVAL` and the previous cap stays in place.
+
+Caps are declared per node as Talos udev rules — `machine.udev.rules` in `tofu/proxmox/talos/config/common.yaml.tftpl`, driven by each node's `gpu_power_cap_mw` in `tofu/proxmox/talos/locals.tf`. Each rule looks like:
+
+```
+SUBSYSTEM=="hwmon", ATTR{power1_cap}!="210000000", ATTR{power1_cap}="210000000"
+```
+
+`ATTR{key}="value"` writes the value to sysfs. The negated match makes the rule idempotent: udev writes only when the current cap differs, and the write repeats whenever the device is re-added (driver unbind/rebind). Each GPU VM exposes exactly one hwmon device, so no chip-name or driver match is needed. Talos writes all custom rules into `/usr/lib/udev/rules.d/99-talos.rules` at boot, so a rule change takes effect on the node's next reboot — roll them one node at a time:
+
+```bash
+kubectl drain prod-talos-worker-amd-r9700 --ignore-daemonsets --delete-emptydir-data --force
+talosctl reboot -n 10.0.30.74
+kubectl wait --for=condition=Ready node/prod-talos-worker-amd-r9700
+kubectl uncordon prod-talos-worker-amd-r9700
+
+kubectl drain prod-talos-worker-intel-b70 --ignore-daemonsets --delete-emptydir-data --force
+talosctl reboot -n 10.0.30.76
+kubectl wait --for=condition=Ready node/prod-talos-worker-intel-b70
+kubectl uncordon prod-talos-worker-intel-b70
+```
+
+Verify:
+
+```bash
+talosctl -n 10.0.30.74 read /sys/class/hwmon/hwmon0/power1_cap   # 210000000
+talosctl -n 10.0.30.76 read /sys/class/hwmon/hwmon0/power1_cap   # 190000000
+```
+
+and in Prometheus `node_hwmon_power_cap_watt{instance=~"10.0.30.74|10.0.30.76"}` reads `210` and `190` (it reads `300` and `230` while no rule is in effect).
+
+Roll back by setting the node's `gpu_power_cap_mw` to `null` (which renders no rule at all), applying, and rebooting the node; the cap returns to the driver default on the next load.
+
 ## Bare Metal Framework Nodes
 
 Framework Desktop nodes with AMD Strix Halo APUs are deployed as bare-metal workers via `talos_machine_configuration_apply.bare_metal`. Their USB4 mesh networking configuration is declared in the `.tfvars` file:
