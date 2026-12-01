@@ -29,9 +29,9 @@ resource "cloudflare_account_token" "pi_workers_ai" {
         id = data.cloudflare_account_api_token_permission_groups_list.workers_ai_write.result[0].id
       },
     ]
-    resources = {
+    resources = jsonencode({
       "com.cloudflare.api.account.${var.cloudflare_account_id}" = "*"
-    }
+    })
   }]
 }
 
