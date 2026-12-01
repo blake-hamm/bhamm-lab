@@ -10,10 +10,24 @@ data:
     use_default_settings:
       engines:
         keep_only:
+          - duckduckgo
           - bing
           - wikipedia
     general:
       open_metrics: "default"
+      contact_url: "mailto:blake.j.hamm@gmail.com"
+    hostnames:
+      high_priority:
+        - '^docs\.'
+        - '(.*\.)?developer\.mozilla\.org$'
+        - '(.*\.)?kubernetes\.io$'
+        - '(.*\.)?github\.com$'
+      low_priority:
+        - '(.*\.)?pinterest\.[a-z.]+$'
+        - '(.*\.)?quora\.com$'
+        - '(.*\.)?w3schools\.com$'
+        - '(.*\.)?geeksforgeeks\.org$'
+        - '(.*\.)?tutorialspoint\.com$'
     server:
       port: 8080
       bind_address: 0.0.0.0
@@ -27,7 +41,7 @@ data:
     search:
       safe_search: 0
       autocomplete: ""
-      default_lang: "en"
+      default_lang: "en-US"
       formats:
         - html
         - json
@@ -43,7 +57,6 @@ data:
       max_request_timeout: 15.0
       useragent_suffix: "admin@bhamm-lab.com"
       pool_connections: 100
-      pool_maxsize: 20
       enable_http2: false
       retries: 2
     ui:
@@ -55,11 +68,24 @@ data:
         engine: braveapi
         api_key: '${BRAVE_API_KEY}'
         results_per_page: 20
+        inactive: false
         disabled: false
+        weight: 2.0
+        categories:
+          - general
+          - web
+      - name: duckduckgo
+        disabled: false
+        weight: 1.5
       - name: bing
         disabled: false
+        weight: 1.0
       - name: wikipedia
         disabled: false
+        weight: 0.8
+        display_type:
+          - infobox
+          - list
   limiter.toml: |
     [botdetection.ip_limit]
     link_token = false
