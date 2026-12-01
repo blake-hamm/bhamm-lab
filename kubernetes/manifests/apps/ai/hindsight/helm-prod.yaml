@@ -93,9 +93,9 @@ spec:
             # with no timeout. The 4th permit is one background work cannot take.
             HINDSIGHT_API_LLM_MAX_CONCURRENT: "4"
             HINDSIGHT_API_RETAIN_LLM_MAX_CONCURRENT: "2"
-            HINDSIGHT_API_CONSOLIDATION_LLM_MAX_CONCURRENT: "1"
+            HINDSIGHT_API_CONSOLIDATION_LLM_MAX_CONCURRENT: "4"
             HINDSIGHT_API_CONSOLIDATION_LLM_PARALLELISM: "1"
-            HINDSIGHT_API_CONSOLIDATION_LLM_BATCH_SIZE: "2"
+            HINDSIGHT_API_CONSOLIDATION_LLM_BATCH_SIZE: "8"
             # Collapse the retry stack to one layer: LLM_MAX_RETRIES=1 is 2 attempts
             # (range(n+1)); CONSOLIDATION_MAX_ATTEMPTS=1 is 1 attempt — never 0,
             # which silently does zero LLM calls per batch;
@@ -114,6 +114,11 @@ spec:
             # reflect inherits the global value when it is present and loses its own
             # 30s deadline (chat requests then hang for many minutes).
             HINDSIGHT_API_RETAIN_LLM_TIMEOUT: "700"
+            # Consolidation and mental-model refresh fall back to the 120s global
+            # timeout when unset, but measured consolidation p50/p95 is 73s/192s,
+            # so long batches always timed out and were bisected. 700 matches RETAIN.
+            HINDSIGHT_API_CONSOLIDATION_LLM_TIMEOUT: "700"
+            HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_TIMEOUT: "600"
           # Chart renders this only from 1.3.0 (`{{- with .Values.api.startupProbe }}`);
           # liveness/readiness stay suppressed until it passes, so a cold start is
           # waited out instead of restart-looped. 72 x 5s = 6 min: healthy boots are
