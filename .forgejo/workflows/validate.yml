@@ -267,7 +267,7 @@ jobs:
           CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
           BRANCH: ${{ github.ref_name }}
           # public domain, not forgejo.server_url (renders the cluster-internal FQDN)
-          RUN_URL: https://git.bhamm-lab.com/${{ github.repository }}/actions/runs/${{ forgejo.run_id }}
+          RUN_URL: https://git.bhamm-lab.com/${{ github.repository }}/actions/runs/${{ forgejo.run_number }}
           OVERALL: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
         run: |
           set +eu pipefail  # runner injects -e; reporting must never fail CI

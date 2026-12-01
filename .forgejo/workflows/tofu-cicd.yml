@@ -213,7 +213,7 @@ jobs:
           CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
           BRANCH: ${{ github.ref_name }}
           # public domain, not forgejo.server_url (renders the cluster-internal FQDN)
-          RUN_URL: https://git.bhamm-lab.com/${{ github.repository }}/actions/runs/${{ forgejo.run_id }}
+          RUN_URL: https://git.bhamm-lab.com/${{ github.repository }}/actions/runs/${{ forgejo.run_number }}
         run: |
           set +eu pipefail  # reporting must never fail the workflow further
           TOK=$(printf '%s' "${CODEBERG_TOKEN:-}" | tr -d '[:space:]')
@@ -272,7 +272,7 @@ jobs:
           CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
           BRANCH: ${{ github.ref_name }}
           # public domain, not forgejo.server_url (renders the cluster-internal FQDN)
-          RUN_URL: https://git.bhamm-lab.com/${{ github.repository }}/actions/runs/${{ forgejo.run_id }}
+          RUN_URL: https://git.bhamm-lab.com/${{ github.repository }}/actions/runs/${{ forgejo.run_number }}
         run: |
           set +eu pipefail  # reporting must never fail the workflow further
           TOK=$(printf '%s' "${CODEBERG_TOKEN:-}" | tr -d '[:space:]')
@@ -608,7 +608,7 @@ jobs:
           CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
           BRANCH: ${{ github.ref_name }}
           # public domain, not forgejo.server_url (renders the cluster-internal FQDN)
-          RUN_URL: https://git.bhamm-lab.com/${{ github.repository }}/actions/runs/${{ forgejo.run_id }}
+          RUN_URL: https://git.bhamm-lab.com/${{ github.repository }}/actions/runs/${{ forgejo.run_number }}
         run: |
           set +eu pipefail  # reporting must never fail the workflow further
           TOK=$(printf '%s' "${CODEBERG_TOKEN:-}" | tr -d '[:space:]')
