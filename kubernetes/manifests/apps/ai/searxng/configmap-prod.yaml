@@ -11,8 +11,11 @@ data:
       engines:
         keep_only:
           - duckduckgo
-          - bing
+          - duckduckgo news
           - wikipedia
+        # bing removed 2026-12-01: server-side head-term SERP degradation
+        # (upstream searxng/searxng#4964, egress-reproduced). Re-evaluate only
+        # when searx/engines/bing.py changes after commit 274b63b (2026-09-13).
     general:
       open_metrics: "default"
       contact_url: "mailto:blake.j.hamm@gmail.com"
@@ -46,19 +49,19 @@ data:
         - html
         - json
       suspended_times:
-        SearxEngineAccessDenied: 3600
-        SearxEngineCaptcha: 86400
-        SearxEngineTooManyRequests: 3600
+        SearxEngineAccessDenied: 900
+        SearxEngineCaptcha: 1800
+        SearxEngineTooManyRequests: 300
         cf_SearxEngineCaptcha: 604800
         cf_SearxEngineAccessDenied: 86400
         recaptcha_SearxEngineCaptcha: 604800
     outgoing:
-      request_timeout: 5.0
-      max_request_timeout: 15.0
+      request_timeout: 4.0
+      max_request_timeout: 8.0
       useragent_suffix: "admin@bhamm-lab.com"
       pool_connections: 100
       enable_http2: false
-      retries: 2
+      retries: 1
     ui:
       static_use_hash: true
       theme_args:
@@ -71,15 +74,14 @@ data:
         inactive: false
         disabled: false
         weight: 2.0
+        timeout: 3.0
         categories:
           - general
           - web
       - name: duckduckgo
         disabled: false
         weight: 1.5
-      - name: bing
-        disabled: false
-        weight: 1.0
+        timeout: 3.0
       - name: wikipedia
         disabled: false
         weight: 0.8
