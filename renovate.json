@@ -84,13 +84,6 @@
       "labels": ["dependencies", "python"]
     },
     {
-      "description": "GitHub Actions — group all action version updates",
-      "matchManagers": ["github-actions"],
-      "groupName": "github actions",
-      "enabled": true,
-      "labels": ["dependencies", "ci"]
-    },
-    {
       "description": "Major bumps always get separate PRs (unless overridden above)",
       "matchUpdateTypes": ["major"],
       "prPriority": 1,
@@ -103,10 +96,61 @@
       "matchPaths": ["docker/site/**"]
     },
     {
+      "description": "pre-commit hook bumps automerge once validate CI is green (non-0.x)",
+      "matchManagers": ["pre-commit"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "matchCurrentVersion": "!/^0/",
+      "labels": ["dependencies", "risk-low"],
+      "automerge": true,
+      "platformAutomerge": true,
+      "automergeType": "pr",
+      "automergeStrategy": "squash"
+    },
+    {
+      "description": "python dep bumps automerge once validate CI is green (non-0.x)",
+      "matchManagers": ["pip_requirements", "poetry"],
+      "matchUpdateTypes": ["patch", "minor"],
+      "matchCurrentVersion": "!/^0/",
+      "labels": ["dependencies", "risk-low"],
+      "automerge": true,
+      "platformAutomerge": true,
+      "automergeType": "pr",
+      "automergeStrategy": "squash"
+    },
+    {
+      "description": "0.x pre-commit/python deps: Renovate classes every bump as minor — treat as breaking-class, hold",
+      "matchManagers": ["pre-commit", "pip_requirements", "poetry"],
+      "matchCurrentVersion": "/^0/",
+      "labels": ["dependencies", "risk-med"],
+      "automerge": false,
+      "platformAutomerge": false
+    },
+    {
+      "description": "forgejo CI tool pins (env-block versions) minor/patch grouped — agent-reviewed, never automerged",
+      "matchManagers": ["custom.regex"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "forgejo ci tool pins (minor/patch)",
+      "prPriority": -1,
+      "labels": ["dependencies", "risk-med"],
+      "automerge": false,
+      "platformAutomerge": false
+    },
+    {
+      "description": "forgejo CI tool pin majors get individual PRs — a bad bump reddens the whole pipeline",
+      "matchManagers": ["custom.regex"],
+      "matchUpdateTypes": ["major"],
+      "prPriority": 1,
+      "labels": ["dependencies", "risk-high"],
+      "automerge": false,
+      "platformAutomerge": false
+    },
+    {
       "description": "OpenTofu/core patch+minor bumps automerge once plan-gate contexts are green (non-0.x)",
       "matchManagers": ["terraform", "terraform-version", "terraform-requiredVersion", "terraform-lockfile"],
       "matchUpdateTypes": ["patch", "minor"],
       "matchCurrentVersion": "!/^0/",
+      "groupName": "tofu providers (minor/patch)",
+      "prPriority": -1,
       "labels": ["dependencies", "risk-low"],
       "automerge": true,
       "platformAutomerge": true,
@@ -136,6 +180,108 @@
       "labels": ["dependencies", "risk-high"],
       "automerge": false,
       "platformAutomerge": false
+    }
+  ],
+
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "google/yamlfmt pin (.forgejo workflow env block)",
+      "managerFilePatterns": ["/^\\.forgejo\\/workflows\\/.*\\.yml$/"],
+      "matchStrings": ["\\n\\s+YAMLFMT_VERSION: v?(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-releases",
+      "packageNameTemplate": "google/yamlfmt",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "description": "mvdan/sh (shfmt) pin (.forgejo workflow env block)",
+      "managerFilePatterns": ["/^\\.forgejo\\/workflows\\/.*\\.yml$/"],
+      "matchStrings": ["\\n\\s+SHFMT_VERSION: v?(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-releases",
+      "packageNameTemplate": "mvdan/sh",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "description": "gitleaks/gitleaks pin (.forgejo workflow env block)",
+      "managerFilePatterns": ["/^\\.forgejo\\/workflows\\/.*\\.yml$/"],
+      "matchStrings": ["\\n\\s+GITLEAKS_VERSION: v?(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-releases",
+      "packageNameTemplate": "gitleaks/gitleaks",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "description": "sirwart/ripsecrets pin (.forgejo workflow env block)",
+      "managerFilePatterns": ["/^\\.forgejo\\/workflows\\/.*\\.yml$/"],
+      "matchStrings": ["\\n\\s+RIPSECRETS_VERSION: v?(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-releases",
+      "packageNameTemplate": "sirwart/ripsecrets",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "description": "yannh/kubeconform pin (.forgejo workflow env block)",
+      "managerFilePatterns": ["/^\\.forgejo\\/workflows\\/.*\\.yml$/"],
+      "matchStrings": ["\\n\\s+KUBECONFORM_VERSION: v?(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-releases",
+      "packageNameTemplate": "yannh/kubeconform",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "description": "google/go-containerregistry (crane) pin (.forgejo workflow env block)",
+      "managerFilePatterns": ["/^\\.forgejo\\/workflows\\/.*\\.yml$/"],
+      "matchStrings": ["\\n\\s+CRANE_VERSION: v?(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-releases",
+      "packageNameTemplate": "google/go-containerregistry",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "description": "astral-sh/uv pin (.forgejo workflow env block)",
+      "managerFilePatterns": ["/^\\.forgejo\\/workflows\\/.*\\.yml$/"],
+      "matchStrings": ["\\n\\s+UV_VERSION: v?(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-releases",
+      "packageNameTemplate": "astral-sh/uv",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "description": "opentofu/opentofu pin (.forgejo workflow env block)",
+      "managerFilePatterns": ["/^\\.forgejo\\/workflows\\/.*\\.yml$/"],
+      "matchStrings": ["\\n\\s+OPENTOFU_VERSION: v?(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-releases",
+      "packageNameTemplate": "opentofu/opentofu",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "description": "terraform-linters/tflint pin (.forgejo workflow env block)",
+      "managerFilePatterns": ["/^\\.forgejo\\/workflows\\/.*\\.yml$/"],
+      "matchStrings": ["\\n\\s+TFLINT_VERSION: v?(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-releases",
+      "packageNameTemplate": "terraform-linters/tflint",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "description": "aquasecurity/trivy pin (.forgejo workflow env block)",
+      "managerFilePatterns": ["/^\\.forgejo\\/workflows\\/.*\\.yml$/"],
+      "matchStrings": ["\\n\\s+TRIVY_VERSION: v?(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-releases",
+      "packageNameTemplate": "aquasecurity/trivy",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "description": "hashicorp/vault pin (.forgejo workflow env block)",
+      "managerFilePatterns": ["/^\\.forgejo\\/workflows\\/.*\\.yml$/"],
+      "matchStrings": ["\\n\\s+VAULT_VERSION: v?(?<currentValue>\\d+\\.\\d+\\.\\d+)"],
+      "datasourceTemplate": "github-releases",
+      "packageNameTemplate": "hashicorp/vault",
+      "versioningTemplate": "semver-coerced"
     }
   ],
 
