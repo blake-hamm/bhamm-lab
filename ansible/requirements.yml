@@ -13,7 +13,7 @@ collections:
     version: "6.1.0"
 roles:
   - name: geerlingguy.ntp
-    version: "4.0.0"
+    version: "4.0.1"
   - src: https://github.com/lae/ansible-role-proxmox.git
     name: lae.proxmox
     version: "v1.10.1"
