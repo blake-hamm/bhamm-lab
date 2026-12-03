@@ -52,10 +52,12 @@ spec:
             # Internal worker identity: hostname-based default orphans claimed
             # tasks when the pod is replaced (no StatefulSet with worker=false).
             HINDSIGHT_API_WORKER_ID: hindsight-api-0
-            # LLM: in-cluster LiteLLM (OpenAI-compat). Retain and reflect stay on
-            # qwen-38-27b; consolidation and background mental-model refresh go to
-            # the shared `worker` group (deepseek-v4.1-flash on the opencode Go
-            # allowance, openrouter fallback, local halogen last resort).
+            # LLM: in-cluster LiteLLM (OpenAI-compat). All four ops pin the local
+            # qwen-38-27b deployment by name; a per-op override accepts any LiteLLM
+            # model name, so nothing routes through a group and there is no group
+            # failover - a 27b error is retried by Hindsight's own per-op attempt
+            # logic. Keeping the pin direct also leaves `aux` untouched (halogen
+            # stays order 1 for the gateway) and keeps Hindsight off halogen.
             # Consolidation is the only quality-sensitive op (upstream board spreads
             # 36-86; deepseek-class 84-86 vs local 27b 82) and is 100% of idle-hour
             # 27b traffic. Retain stays: top of the upstream retain board, 98.8
@@ -67,11 +69,12 @@ spec:
             HINDSIGHT_API_LLM_PROVIDER: openai
             HINDSIGHT_API_LLM_BASE_URL: http://litellm.litellm.svc.cluster.local:4000/v1
             HINDSIGHT_API_LLM_MODEL: qwen-38-27b
-            # 100% of idle-hour 27b traffic is consolidation; `worker` order 1 is
-            # deepseek-v4.1-flash on the Go allowance, order 2 openrouter, order 3
-            # the local halogen MoE (last resort).
-            HINDSIGHT_API_CONSOLIDATION_LLM_MODEL: worker
-            HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_MODEL: worker
+            # Same direct pin for the two background ops: cloud consolidation spends
+            # the shared opencode Go allowance (also Hermes compression) on tokens the
+            # local 27b serves free. Calls return to the 172-225s class - a
+            # background op, off the request path, sized by the 700s timeout below.
+            HINDSIGHT_API_CONSOLIDATION_LLM_MODEL: qwen-38-27b
+            HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_MODEL: qwen-38-27b
             # 1.2.0 removed provider-native tool calling: every LLM call now sends a
             # response schema. HINDSIGHT_API_LLM_STRUCTURED_OUTPUT_IN_PROMPT is
             # DELIBERATELY unset (default false = send `response_format: json_schema`):
