@@ -17,6 +17,15 @@ spec:
     helm:
       valuesObject:
         name: open-webui
+        # Tier C: 7d peak 586MiB, past the headroom the 512MiB default leaves.
+        limitRange:
+          enabled: true
+          defaultRequest:
+            cpu: 100m
+            memory: 256Mi
+          defaultLimit:
+            cpu: "1"
+            memory: 2Gi
         ingressRoutes:
           - name: open-webui
             ingressClass: traefik-external

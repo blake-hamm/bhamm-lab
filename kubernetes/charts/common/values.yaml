@@ -101,3 +101,20 @@ dragonfly:
       resources:
         requests:
           storage: 2Gi
+
+# LimitRange defaults for this namespace. Enabled by default so every consumer
+# of this chart gets a booked request floor and a memory ceiling; an app whose
+# peak does not fit the ceiling overrides the tier, and an app with no block
+# inherits these values. Requests sit at ~40% of the limit: a guaranteed floor,
+# not a booking of measured peak. An empty string omits that field, which drops
+# the whole default: block and renders a requests-only LimitRange — the tier for
+# workloads whose peak memory exceeds any cap that fits the rest of the fleet.
+limitRange:
+  enabled: true
+  name: guardrails-defaults
+  defaultRequest:
+    cpu: 50m
+    memory: 128Mi
+  defaultLimit:
+    cpu: 500m
+    memory: 512Mi

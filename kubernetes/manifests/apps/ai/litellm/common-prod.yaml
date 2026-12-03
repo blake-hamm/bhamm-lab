@@ -17,6 +17,15 @@ spec:
     helm:
       valuesObject:
         name: litellm
+        # Requests only: 7d peak 1582MiB, above any cap that fits the fleet's default tier.
+        limitRange:
+          enabled: true
+          defaultRequest:
+            cpu: 100m
+            memory: 128Mi
+          defaultLimit:
+            cpu: ""
+            memory: ""
         ingressRoutes:
           - name: litellm
             ingressClass: traefik-external
@@ -41,7 +50,7 @@ spec:
             enabled: false
         dragonfly:
           enabled: true
-          # Fleet sweep #361: p95 mem <=25MB; chart default 500m/500Mi was ~20x over.
+          # Measured p95 memory is under 25MB; the chart's 500m/500Mi default was ~20x over.
           resources:
             requests:
               cpu: 100m

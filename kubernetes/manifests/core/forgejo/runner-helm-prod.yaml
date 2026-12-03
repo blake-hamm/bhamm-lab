@@ -53,6 +53,18 @@ spec:
                 valid_volumes:
                   - /certs/client
                   - /var/run/secrets/kubernetes.io/serviceaccount/token
+        # Every job container runs inside the dind sidecar, so the sidecar's
+        # cgroup is the ceiling for all of them: one nested docker build past a
+        # namespace default would kill the job. It declares its own bound
+        # instead of inheriting the namespace's.
+        dind:
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
   syncPolicy:
     syncOptions:
       - ApplyOutOfSyncOnly=true

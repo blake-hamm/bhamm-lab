@@ -21,6 +21,15 @@ spec:
         # The chart uses .Values.name as the namespace for every object it
         # renders, so this must be the namespace itself.
         name: health
+        # Tier C: 7d peak 491MiB, past the headroom the 512MiB default leaves.
+        limitRange:
+          enabled: true
+          defaultRequest:
+            cpu: 100m
+            memory: 256Mi
+          defaultLimit:
+            cpu: "1"
+            memory: 2Gi
         externalSecrets:
           enabled: true
           secrets:

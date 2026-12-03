@@ -17,6 +17,15 @@ spec:
     helm:
       valuesObject:
         name: hermes
+        # Requests only: 7d peak 2218MiB, above any cap that fits the fleet's default tier.
+        limitRange:
+          enabled: true
+          defaultRequest:
+            cpu: 100m
+            memory: 128Mi
+          defaultLimit:
+            cpu: ""
+            memory: ""
         pvc:
           - name: hermes-data
             storageSize: 100Gi

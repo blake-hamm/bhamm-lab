@@ -17,6 +17,15 @@ spec:
     helm:
       valuesObject:
         name: cloudflare-operator-system
+        # Tier A: 7d peak 29MiB; the 512MiB default is far above what this controller uses.
+        limitRange:
+          enabled: true
+          defaultRequest:
+            cpu: 25m
+            memory: 64Mi
+          defaultLimit:
+            cpu: 250m
+            memory: 256Mi
         externalSecrets:
           enabled: true
           secrets:

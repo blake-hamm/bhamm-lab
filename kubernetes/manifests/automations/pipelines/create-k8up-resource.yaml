@@ -82,13 +82,11 @@ spec:
           - name: k8up-secret
       steps:
         - - name: create-check
-            template: create-k8up-resource
+            template: create-k8up-check
             arguments:
               parameters:
                 - name: target-namespace
                   value: "{{inputs.parameters.target-namespace}}"
-                - name: kind
-                  value: "Check"
                 - name: k8up-name
                   value: "{{inputs.parameters.k8up-name}}"
                 - name: k8up-endpoint
@@ -117,13 +115,11 @@ spec:
           - name: k8up-secret
       steps:
         - - name: create-backup
-            template: create-k8up-resource
+            template: create-k8up-backup
             arguments:
               parameters:
                 - name: target-namespace
                   value: "{{inputs.parameters.target-namespace}}"
-                - name: kind
-                  value: "Backup"
                 - name: k8up-name
                   value: "{{inputs.parameters.k8up-name}}"
                 - name: k8up-endpoint
@@ -175,11 +171,10 @@ spec:
                   value: "Prune"
                 - name: k8up-name
                   value: "{{inputs.parameters.k8up-name}}"
-    - name: create-k8up-resource
+    - name: create-k8up-check
       inputs:
         parameters:
           - name: target-namespace
-          - name: kind
           - name: k8up-name
           - name: k8up-endpoint
           - name: k8up-bucket
@@ -188,7 +183,7 @@ spec:
         action: apply
         manifest: |
           apiVersion: k8up.io/v1
-          kind: "{{inputs.parameters.kind}}"
+          kind: Check
           metadata:
             name: "{{inputs.parameters.k8up-name}}"
             namespace: "{{inputs.parameters.target-namespace}}"
@@ -207,6 +202,64 @@ spec:
                   name: "{{inputs.parameters.k8up-secret}}"
                   key: AWS_SECRET_ACCESS_KEY
             activeDeadlineSeconds: 36000
+            # Short, CPU-bursty job. 7d peak across all namespaces: 852m CPU /
+            # 604MiB memory (twenty: 446m / 234MiB). Pinned so the namespace
+            # LimitRange defaults (500m / 512Mi) never bind operator job pods.
+            resources:
+              requests:
+                cpu: 100m
+                memory: 128Mi
+              limits:
+                cpu: "2"
+                memory: 1Gi
+            # Backup pods default to uid 65532 (nobody) and cannot read
+            # root-owned / mode-700 PVC data. Run as root like the restore
+            # template below. Deliberately NO fsGroup here: with ceph-csi
+            # fsGroupPolicy=File, any fsGroup triggers a kubelet recursive
+            # chown of the source PVC, breaking running app pods that own it.
+            podSecurityContext:
+              runAsUser: 0
+    - name: create-k8up-backup
+      inputs:
+        parameters:
+          - name: target-namespace
+          - name: k8up-name
+          - name: k8up-endpoint
+          - name: k8up-bucket
+          - name: k8up-secret
+      resource:
+        action: apply
+        manifest: |
+          apiVersion: k8up.io/v1
+          kind: Backup
+          metadata:
+            name: "{{inputs.parameters.k8up-name}}"
+            namespace: "{{inputs.parameters.target-namespace}}"
+          spec:
+            backend:
+              repoPasswordSecretRef:
+                name: "{{inputs.parameters.k8up-secret}}"
+                key: repo-password
+              s3:
+                endpoint: "{{inputs.parameters.k8up-endpoint}}"
+                bucket: "{{inputs.parameters.k8up-bucket}}"
+                accessKeyIDSecretRef:
+                  name: "{{inputs.parameters.k8up-secret}}"
+                  key: AWS_ACCESS_KEY_ID
+                secretAccessKeySecretRef:
+                  name: "{{inputs.parameters.k8up-secret}}"
+                  key: AWS_SECRET_ACCESS_KEY
+            activeDeadlineSeconds: 36000
+            # restic with RESTIC_COMPRESSION=max is bursty: 7d peak across all
+            # namespaces 3.87 cores / 1463MiB (servarr), 4MiB on incremental
+            # runs (twenty). Pinned so namespace LimitRange defaults never bind.
+            resources:
+              requests:
+                cpu: 250m
+                memory: 256Mi
+              limits:
+                cpu: "4"
+                memory: 2Gi
             # Backup pods default to uid 65532 (nobody) and cannot read
             # root-owned / mode-700 PVC data. Run as root like the restore
             # template below. Deliberately NO fsGroup here: with ceph-csi
@@ -245,6 +298,14 @@ spec:
                   name: "{{inputs.parameters.k8up-secret}}"
                   key: AWS_SECRET_ACCESS_KEY
             activeDeadlineSeconds: 36000
+            # 7d peak across all namespaces: 1.42 cores / 557MiB.
+            resources:
+              requests:
+                cpu: 100m
+                memory: 128Mi
+              limits:
+                cpu: "2"
+                memory: 1Gi
             retention:
               keepLast: 5
               keepDaily: 2
@@ -437,6 +498,15 @@ spec:
                   name: "{{inputs.parameters.k8up-secret}}"
                   key: AWS_SECRET_ACCESS_KEY
             activeDeadlineSeconds: 36000
+            # Restore is the mirror of the archive path, so it takes the same
+            # profile as Backup.
+            resources:
+              requests:
+                cpu: 250m
+                memory: 256Mi
+              limits:
+                cpu: "4"
+                memory: 2Gi
             podSecurityContext:
               fsGroup: {{inputs.parameters.fsGroup}}
               runAsUser: 0

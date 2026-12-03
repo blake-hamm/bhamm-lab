@@ -1,0 +1,25 @@
+{{- if .Values.limitRange.enabled }}
+{{- $lr := .Values.limitRange }}
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: {{ $lr.name | default "guardrails-defaults" }}
+  namespace: {{ .Values.name }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: {{ $lr.defaultRequest.cpu | quote }}
+        memory: {{ $lr.defaultRequest.memory | quote }}
+      {{- if or $lr.defaultLimit.cpu $lr.defaultLimit.memory }}
+      default:
+        {{- with $lr.defaultLimit.cpu }}
+        cpu: {{ . | quote }}
+        {{- end }}
+        {{- with $lr.defaultLimit.memory }}
+        memory: {{ . | quote }}
+        {{- end }}
+      {{- end }}
+{{- end }}

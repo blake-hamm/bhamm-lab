@@ -17,6 +17,15 @@ spec:
     helm:
       valuesObject:
         name: hindsight
+        # Requests only: 7d peak 1534MiB, above any cap that fits the fleet's default tier.
+        limitRange:
+          enabled: true
+          defaultRequest:
+            cpu: 100m
+            memory: 128Mi
+          defaultLimit:
+            cpu: ""
+            memory: ""
         # Secret the hindsight chart consumes as existingSecret (chart REQUIRES
         # key postgres-password via secretKeyRef; envFrom adds the rest as env).
         # ES renders at wave 14 inside the common app, CNPG cluster at wave 17 —

@@ -17,6 +17,15 @@ spec:
     helm:
       valuesObject:
         name: git
+        # Tier C: 7d peak 604MiB, past the headroom the 512MiB default leaves.
+        limitRange:
+          enabled: true
+          defaultRequest:
+            cpu: 100m
+            memory: 256Mi
+          defaultLimit:
+            cpu: "1"
+            memory: 2Gi
         externalSecrets:
           enabled: true
           secrets:
@@ -66,7 +75,7 @@ spec:
                   path: "^/api/v1/repos/blake-hamm/bhamm-lab/mirror-sync$"
         dragonfly:
           enabled: true
-          # Fleet sweep #361: p95 mem <=25MB; chart default 500m/500Mi was ~20x over.
+          # Measured p95 memory is under 25MB; the chart's 500m/500Mi default was ~20x over.
           resources:
             requests:
               cpu: 100m

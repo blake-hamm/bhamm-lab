@@ -17,6 +17,15 @@ spec:
     helm:
       valuesObject:
         name: servarr
+        # Requests only: 7d peak 1463MiB, above any cap that fits the fleet's default tier.
+        limitRange:
+          enabled: true
+          defaultRequest:
+            cpu: 100m
+            memory: 128Mi
+          defaultLimit:
+            cpu: ""
+            memory: ""
         externalSecrets:
           enabled: true
           secrets:
