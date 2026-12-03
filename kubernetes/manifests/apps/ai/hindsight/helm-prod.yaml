@@ -54,19 +54,24 @@ spec:
             HINDSIGHT_API_WORKER_ID: hindsight-api-0
             # LLM: in-cluster LiteLLM (OpenAI-compat). Retain and reflect stay on
             # qwen-38-27b; consolidation and background mental-model refresh go to
-            # the local-only `aux` group (flash leg, temperature 0) — see issue #449.
-            # Reflect must stay: it runs at temperature 0.9 and halogen rejects
-            # sampling under json_schema with HTTP 400. Retain stays for quality.
+            # the shared `worker` group (deepseek-v4.1-flash on the opencode Go
+            # allowance, openrouter fallback, local halogen last resort).
+            # Consolidation is the only quality-sensitive op (upstream board spreads
+            # 36-86; deepseek-class 84-86 vs local 27b 82) and is 100% of idle-hour
+            # 27b traffic. Retain stays: top of the upstream retain board, 98.8
+            # locally measured. Reflect must stay: it runs at temperature 0.9 and
+            # halogen rejects sampling under json_schema with HTTP 400.
             # Per-op overrides are model-only; provider/base_url inherit these
             # globals (hindsight_api/config.py:6649-6657 at v1.3.0).
             # Key arrives via existingSecret envFrom.
             HINDSIGHT_API_LLM_PROVIDER: openai
             HINDSIGHT_API_LLM_BASE_URL: http://litellm.litellm.svc.cluster.local:4000/v1
             HINDSIGHT_API_LLM_MODEL: qwen-38-27b
-            # 100% of idle-hour 27b traffic is consolidation; aux leg 1 is
-            # qwen-38-flash-halogen, leg 2 the 27b as failure-driven spare.
-            HINDSIGHT_API_CONSOLIDATION_LLM_MODEL: aux
-            HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_MODEL: aux
+            # 100% of idle-hour 27b traffic is consolidation; `worker` order 1 is
+            # deepseek-v4.1-flash on the Go allowance, order 2 openrouter, order 3
+            # the local halogen MoE (last resort).
+            HINDSIGHT_API_CONSOLIDATION_LLM_MODEL: worker
+            HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_MODEL: worker
             # 1.2.0 removed provider-native tool calling: every LLM call now sends a
             # response schema. HINDSIGHT_API_LLM_STRUCTURED_OUTPUT_IN_PROMPT is
             # DELIBERATELY unset (default false = send `response_format: json_schema`):
