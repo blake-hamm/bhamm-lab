@@ -1,0 +1,17 @@
+# The wger chart hardcodes the cache and broker host as <release>-redis, and
+# its app init container nc-waits on that name before booting. An ExternalName
+# Service satisfies all three without a local redis: it is a DNS CNAME to the
+# house dragonfly (rendered by wger-common), so no ClusterIP, endpoints or
+# port list are involved — the cache itself lives in the dragonfly.
+apiVersion: v1
+kind: Service
+metadata:
+  name: wger-redis
+  namespace: wger
+  annotations:
+    # prod-apps applies this with the rest of the directory; wave 29 keeps the
+    # alias ahead of the chart Application (wave 30) whose pod waits on it.
+    argocd.argoproj.io/sync-wave: "29"
+spec:
+  type: ExternalName
+  externalName: wger-dragonfly.wger.svc.cluster.local

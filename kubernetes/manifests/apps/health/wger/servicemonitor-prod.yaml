@@ -1,0 +1,27 @@
+# In-cluster scrape only: dfae5da turns on django-prometheus
+# (EXPOSE_PROMETHEUS_METRICS=True), so the Django pod serves /prometheus/metrics.
+# The public route does not exempt that path — only /api/v2, /static/ and /media/
+# bypass forwardauth-authelia, so a browser hit at wger.bhamm-lab.com/prometheus/metrics
+# still lands on the SSO gate. Prometheus therefore scrapes the Service directly
+# from inside the cluster; no NetworkPolicy in the wger namespace blocks that.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: wger-app
+  namespace: wger
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    # prod-apps applies this at wave 31, behind the wger Application (30), so the
+    # wger-app Service it selects already exists and the target resolves on the
+    # first scrape rather than erroring for a sync interval.
+    argocd.argoproj.io/sync-wave: "31"
+spec:
+  selector:
+    # Django/gunicorn, not the nginx wger-http Service: one hop fewer and the
+    # scrape stays out of nginx's per-request access log.
+    matchLabels:
+      app.kubernetes.io/name: wger-app
+  endpoints:
+    - port: app
+      path: /prometheus/metrics
+      interval: 30s

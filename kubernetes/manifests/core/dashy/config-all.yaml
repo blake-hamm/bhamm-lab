@@ -197,6 +197,24 @@ data:
         url: https://grafana.bhamm-lab.com/d/ddittat0n2i9se/intel-igpu?orgId=1&from=now-6h&to=now&timezone=browser&refresh=10s
         statusCheck: false
 
+    - name: Health
+      icon: mdi-medical-bag
+      items:
+      - title: Health (HAE)
+        description: Apple Health metrics via HAE and VictoriaMetrics
+        icon: hl-grafana
+        url: https://grafana.bhamm-lab.com/d/health-hae/health?orgId=1
+        statusCheck: false
+      - title: wger
+        description: Training plane
+        icon: mdi-weight-lifter
+        url: https://wger.bhamm-lab.com
+        statusCheck: false
+      - title: Health receiver
+        description: HAE ingest receiver status
+        icon: mdi-heart-pulse
+        url: https://health-receiver.bhamm-lab.com/healthz
+
     - name: Monitoring
       icon: mdi-finance
       items:

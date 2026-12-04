@@ -17,6 +17,23 @@ spec:
     helm:
       valuesObject:
         name: dashy
+        # The Vue frontend build runs on every container start and peaks at
+        # ~1GiB working set: above the old 512Mi cap, and above 1Gi (measured
+        # max_over_time 0.94-1.01GiB, one 1.06GiB sample on the prior pod), so
+        # the container OOMKilled mid-build. After boot, steady state is
+        # near-idle, so 2Gi is ~2x the build peak that actually needs headroom.
+        # The cpu limit is one whole core, not 500m: dashy rebuilds its Vue
+        # frontend on every container start, and under a 500m cap that build is
+        # throttled into minutes of unresponsive UI. Steady state is near-idle,
+        # so the cpu cap only ever hurt boots.
+        limitRange:
+          enabled: true
+          defaultRequest:
+            cpu: 50m
+            memory: 128Mi
+          defaultLimit:
+            cpu: 1
+            memory: 2Gi
         ingressRoutes:
           - enabled: true
             name: dashy

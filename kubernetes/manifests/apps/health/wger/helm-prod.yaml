@@ -1,0 +1,184 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: wger
+  namespace: argocd
+  annotations:
+    # wger-common (21) renders the CNPG Cluster at inner wave 17; the chart's
+    # web pod boots, migrates and collects static against that database.
+    argocd.argoproj.io/sync-wave: "30"
+spec:
+  destination:
+    namespace: wger
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    # Index repo, not OCI: the project publishes the chart to GitHub Pages only.
+    # 2.1.0 is the newest chart tracking appVersion 2.7.
+    repoURL: https://wger-project.github.io/helm-charts
+    chart: wger
+    targetRevision: "2.1.0"
+    helm:
+      # Load-bearing: every object is wger-*, and the cache/broker host is
+      # hardcoded as <release>-redis inside the chart templates.
+      releaseName: wger
+      valuesObject:
+        postgres:
+          # External CNPG database from the wger-common Application.
+          enabled: false
+        app:
+          # Must match the CNPG cluster before the first migrate; immutable after.
+          timezone: "America/Denver"
+          # Chart default is 5h; 12h survives a workday of SSO'd use without a
+          # mid-day re-auth, while still bounding a stolen session cookie.
+          maxSessionLengthHours: 12
+          # Chart default is axes.enabled=false, which renders AXES_ENABLED=False:
+          # django-axes brute-force lockout was silently off. Lock the username
+          # too, not just ip_address, so an attacker rotating IPv6 addresses
+          # cannot reset the failure counter on one account. failureLimit,
+          # cooloffTime and ipwareMetaPrecedenceOrder stay at chart defaults.
+          axes:
+            enabled: true
+            lockoutParameters: "ip_address,username"
+          global:
+            image:
+              # Never latest: the 2.8.0-dev tags run ahead of the schema.
+              tag: "2.7"
+            # Traefik -> nginx -> gunicorn.
+            proxyCount: 2
+            securityContext:
+              fsGroup: 1000
+          django:
+            existingDatabase:
+              enabled: true
+              host: wger-postgresql-rw.wger.svc.cluster.local
+              port: 5432
+              # Literal: CNPG's dbname key has no in-repo citation, and the
+              # chart renders this as DJANGO_DB_DATABASE. The -app Secret's
+              # username/password keys are a direct values-side match.
+              dbname: wger
+              existingSecret:
+                name: wger-postgresql-app
+                dbuserKey: username
+                dbpwKey: password
+          persistence:
+            # The cluster default is csi-rbd-sc (RWO); nginx mounts media and
+            # static read-only while the app pod writes them, so RWX is required.
+            storageClass: csi-cephfs-sc
+            accessModes:
+              - ReadWriteMany
+            sizeMedia: 8Gi
+            sizeStatic: 8Gi
+            sizeCeleryBeat: 1Gi
+            annotations:
+              k8up.io/backup: "true"
+          # bootstrap + migrate + collectstatic peak well above the fleet 512Mi
+          # LimitRange ceiling; the chart's own boot budget for that path is 300s.
+          resources:
+            requests:
+              cpu: 100m
+              memory: 768Mi
+            limits:
+              cpu: "1"
+              memory: 1536Mi
+          # ingress.enabled is false, so the chart derives none of these itself.
+          environment:
+            - name: SITE_URL
+              value: "https://wger.bhamm-lab.com"
+            - name: CSRF_TRUSTED_ORIGINS
+              value: "https://wger.bhamm-lab.com"
+            - name: USE_X_FORWARDED_HOST
+              value: "True"
+            - name: X_FORWARDED_PROTO_HEADER_SET
+              value: "True"
+            - name: DJANGO_PERFORM_MIGRATIONS
+              value: "True"
+            # The chart renders redis://wger-redis:6379/1 by default; this key
+            # overrides it (wger.env drops the chart default when a values env
+            # of the same name exists). db 0, not 1: dragonfly does not
+            # implement Redis's multiple SELECT databases.
+            - name: DJANGO_CACHE_LOCATION
+              value: "redis://wger-dragonfly.wger.svc.cluster.local:6379/0"
+            # Forward-auth SSO. Django reads these as request.META keys, hence
+            # the HTTP_ prefix: Traefik's forwardauth-authelia copies
+            # Remote-User/-Email/-Name from Authelia's authz response onto the
+            # request, and the chart's nginx passes inbound headers through.
+            - name: AUTH_PROXY_HEADER
+              value: "HTTP_REMOTE_USER"
+            - name: AUTH_PROXY_USER_EMAIL_HEADER
+              value: "HTTP_REMOTE_EMAIL"
+            - name: AUTH_PROXY_USER_NAME_HEADER
+              value: "HTTP_REMOTE_NAME"
+            # The chart's nginx pod is Django's immediate peer, so REMOTE_ADDR
+            # is a pod IP; the middleware accepts CIDR entries.
+            - name: AUTH_PROXY_TRUSTED_IPS
+              value: "10.244.0.0/16"
+            # Auto-provisions Blake's account on first authenticated hit, which
+            # is what makes ALLOW_REGISTRATION=False (chart default) workable.
+            - name: AUTH_PROXY_CREATE_UNKNOWN_USER
+              value: "True"
+            # django-prometheus exposes /prometheus/metrics on the app pod; the
+            # ingress never routes it, so this is cluster-internal scrape only.
+            - name: EXPOSE_PROMETHEUS_METRICS
+              value: "True"
+            # Chart default (21 days) is anti-spam for open registration, which
+            # is off here: the sole account is SSO-provisioned, so the gate
+            # would only lock the owner out of a fresh login.
+            - name: MIN_ACCOUNT_AGE_TO_TRUST
+              value: "0"
+            # Video uploads would fill the 8Gi media PVC; links by URL still work.
+            - name: ALLOW_UPLOAD_VIDEOS
+              value: "False"
+            # Same as the image default, spelled out so the AutheliaProxy /
+            # AuthProxyHeaderMiddleware login audit lines keep reaching the log.
+            - name: LOG_LEVEL_PYTHON
+              value: "INFO"
+        nginx:
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+        redis:
+          # The chart's own redis (Deployment, 1Gi PVC, Services, scripts
+          # ConfigMap) is dropped: the cache lives in the house dragonfly
+          # (wger-common), reached through the wger-redis ExternalName alias
+          # Service that satisfies the chart's hardcoded <release>-redis host
+          # (cache default, CELERY_BROKER, and the init container's nc wait).
+          enabled: false
+        anubis:
+          # Nothing fronts nginx in this cluster; the upstream block only
+          # renders when enabled.
+          enabled: false
+        celery:
+          enabled: false
+        powersync:
+          # Mobile sync is out of scope. The Deployment stays for the PostSync
+          # setup Job's target, so scale to zero rather than disable.
+          replicas: 0
+          compact:
+            enabled: false
+          # The chart's PostSync setup Job runs `manage.py setup-powersync-storage`
+          # over Django's own connection and CREATE ROLEs powersync_storage as
+          # the CNPG app role, an initdb owner with no CREATEROLE: it dies with
+          # SQLSTATE 42501 and pins every sync on the hook. No hook toggle
+          # exists, but an empty storage user trips the command's own guard
+          # (no PS_DB_USER -> "Skipping", exit 0). Drop this key when powersync
+          # is actually enabled, and grant the role out of band first.
+          secretDatabase:
+            user: ""
+        ingress:
+          # The chart renders a networking.k8s.io/v1 Ingress, inert in this
+          # Traefik-CRD-only cluster; the route lives in wger-common.
+          enabled: false
+          # nginx's server_name comes from this even with the Ingress off.
+          url: wger.bhamm-lab.com
+  syncPolicy:
+    syncOptions:
+      - ApplyOutOfSyncOnly=true
+      - CreateNamespace=true
+    automated:
+      prune: true
+      selfHeal: true
