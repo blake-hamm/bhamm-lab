@@ -1,0 +1,97 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mealie-common
+  namespace: argocd
+  annotations:
+    # Before the workload (22): the LimitRange and the PVC land at inner wave 1,
+    # the CNPG cluster at 17 and the k8up CronWorkflow at 25, so the namespace
+    # has its guardrails, its volume and its database before the pod is admitted.
+    argocd.argoproj.io/sync-wave: "21"
+spec:
+  destination:
+    namespace: mealie
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    repoURL: https://codeberg.org/blake-hamm/bhamm-lab.git
+    targetRevision: main
+    path: kubernetes/charts/common
+    helm:
+      valuesObject:
+        # The chart uses .Values.name as the namespace for every object it
+        # renders, so this must be the namespace itself.
+        name: mealie
+        # Health-stack ceiling (1 cpu / 2Gi): ImgProxy children and the python
+        # worker need headroom over the 512MiB fleet default.
+        limitRange:
+          enabled: true
+          defaultRequest:
+            cpu: 100m
+            memory: 256Mi
+          defaultLimit:
+            cpu: "1"
+            memory: 2Gi
+        # Recipe images, uploads and Mealie's own on-PVC auto-backups live here;
+        # the database does not (it is the CNPG cluster below). RWO: exactly one
+        # writer, which is why the Deployment is Recreate.
+        pvc:
+          - name: mealie-data
+            storageSize: 5Gi
+            accessMode: ReadWriteOnce
+            storageClassName: csi-rbd-sc
+        k8up:
+          backup:
+            enabled: true
+          # Nothing has been backed up yet on a fresh namespace; a restore
+          # Workflow pointed at an empty bucket is noise, not a safety net.
+          restore:
+            enabled: false
+        # Mealie's Postgres. Credentials are never in Vault: the app connects as
+        # the cluster's initdb owner through CNPG's own mealie-postgresql-app
+        # Secret, as every other lab app does.
+        postgresql:
+          enabled: true
+          instances: 1
+          storageSize: 5Gi
+          # Mealie supports PostgreSQL 15+; this is the maintained standard
+          # variant already running in the health namespace.
+          imageName: "ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie"
+          databaseName: mealie_db
+          backup:
+            enabled: true
+          # FIRST PROVISIONING: enabling restore flips bootstrap to recovery from
+          # a barman backup that does not exist yet. Flip only for a restore test.
+          restore:
+            enabled: false
+        # The OIDC client secret for the Authelia client registered in
+        # base/authelia/helm-all.yaml. Secret home is the consumer namespace;
+        # the Hermes API token lives in its own ExternalSecret, not here.
+        externalSecrets:
+          enabled: true
+          secrets:
+            - secretKey: OIDC_CLIENT_SECRET
+              remoteRef:
+                key: /default/mealie
+                property: oidc_client_secret
+        ingressRoutes:
+          - name: mealie
+            ingressClass: traefik-external
+            routes:
+              - match: Host(`mealie.bhamm-lab.com`)
+                kind: Rule
+                middlewares:
+                  - name: default-headers
+                services:
+                  - name: mealie
+                    # The chart defaults to 443/https; this backend is plain
+                    # HTTP on the container port.
+                    scheme: http
+                    port: 9000
+  syncPolicy:
+    syncOptions:
+      - ApplyOutOfSyncOnly=true
+      - CreateNamespace=true
+    automated:
+      prune: true
+      selfHeal: true
