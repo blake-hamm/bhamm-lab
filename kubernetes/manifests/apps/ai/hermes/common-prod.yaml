@@ -53,6 +53,13 @@ spec:
               remoteRef:
                 key: /core/monitor
                 property: grafana_service_account_token
+            # Long-lived Mealie token for recipe search, meal plans and
+            # shopping lists. Minted in the Mealie UI and stored in Vault; the
+            # consumer marks the ref optional so hermes can roll before it lands.
+            - secretKey: MEALIE_API_TOKEN
+              remoteRef:
+                key: /default/mealie
+                property: api_token
         ingressRoutes:
           - name: hermes
             ingressClass: traefik-external

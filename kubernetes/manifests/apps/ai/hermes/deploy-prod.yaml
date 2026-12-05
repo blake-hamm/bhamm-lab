@@ -70,6 +70,10 @@ spec:
             # Web extract backend (self-hosted Firecrawl; keyless, in-cluster).
             - name: FIRECRAWL_API_URL
               value: "http://firecrawl-firecrawl-api.firecrawl.svc.cluster.local:3002"
+            # Mealie recipe store (public origin: it serves the recipe links
+            # and the API surface the same way a browser would reach it).
+            - name: MEALIE_API_URL
+              value: "https://mealie.bhamm-lab.com"
             # Hindsight memory backend (in-cluster; tenant key sent as Bearer).
             # Plugin: `hermes plugins install hindsight`, activated per-profile
             # via `memory.provider: hindsight` — see docs ai/hindsight.md.
@@ -90,6 +94,15 @@ spec:
                 secretKeyRef:
                   name: hermes-external-secret
                   key: GRAFANA_SERVICE_ACCOUNT_TOKEN
+                  optional: true
+            # Mealie REST token. Optional until Blake mints it in the Mealie UI
+            # and stores it at Vault /default/mealie key api_token; without
+            # optional the pod wedges on the next rollout while the key is absent.
+            - name: MEALIE_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: hermes-external-secret
+                  key: MEALIE_API_TOKEN
                   optional: true
             # CDP endpoint for browser_exec — points the browser-harness
             # daemon at the chromium-cdp sidecar (127.0.0.1:9222). Without
