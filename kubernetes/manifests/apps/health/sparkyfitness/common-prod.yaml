@@ -1,0 +1,124 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sparkyfitness-common
+  namespace: argocd
+  annotations:
+    # Namespace, PVC, ExternalSecret and the CNPG cluster have to exist before
+    # the app Application (22) renders pods that mount and connect to them.
+    argocd.argoproj.io/sync-wave: "21"
+spec:
+  project: default
+  destination:
+    namespace: sparkyfitness
+    server: https://kubernetes.default.svc
+  source:
+    repoURL: https://codeberg.org/blake-hamm/bhamm-lab.git
+    targetRevision: main
+    path: kubernetes/charts/common
+    helm:
+      valuesObject:
+        # The common chart uses .Values.name as the NAMESPACE of every object it
+        # renders, so it must equal the namespace, never the app name.
+        name: sparkyfitness
+        # Tier C: the 512MiB default ceiling sits below the upstream chart's own
+        # 1Gi server limit, so the fleet default would under-book the one pod
+        # whose peak is known from the chart itself.
+        limitRange:
+          enabled: true
+          defaultRequest:
+            cpu: 100m
+            memory: 256Mi
+          defaultLimit:
+            cpu: "1"
+            memory: 2Gi
+        ingressRoutes:
+          - name: sparkyfitness
+            ingressClass: traefik-external
+            routes:
+              - match: Host(`sparkyfitness.bhamm-lab.com`)
+                kind: Rule
+                middlewares:
+                  - name: default-headers
+                services:
+                  # The chart template defaults to 443/https; the frontend nginx
+                  # listens on plain 80 and proxies /api, /mcp and /uploads to
+                  # the server itself, so no second route is needed.
+                  - name: sparkyfitness-frontend
+                    scheme: http
+                    port: 80
+        # One Vault path for every app secret: the chart reads them all from the
+        # same Secret name (sparkyfitness-external-secret) under different keys.
+        # Database credentials are not among them: the app connects as the
+        # cluster's initdb owner through CNPG's own
+        # sparkyfitness-postgresql-app Secret, as every other lab app does.
+        externalSecrets:
+          enabled: true
+          secrets:
+            - secretKey: api_encryption_key
+              remoteRef:
+                key: /default/sparkyfitness
+                property: api_encryption_key
+            - secretKey: better_auth_secret
+              remoteRef:
+                key: /default/sparkyfitness
+                property: better_auth_secret
+            - secretKey: oidc_client_id
+              remoteRef:
+                key: /default/sparkyfitness
+                property: oidc_client_id
+            - secretKey: oidc_client_secret
+              remoteRef:
+                key: /default/sparkyfitness
+                property: oidc_client_secret
+        pvc:
+          # One claim per mount: uploads/ and backup/ must NOT share a claim.
+          # Kubelet deadlocks mounting the same CSI claim twice in one pod
+          # ("failed to process volumes: context deadline exceeded") and the
+          # pod wedges in ContainerCreating forever.
+          - name: sparkyfitness-data
+            storageSize: 10Gi
+            accessMode: ReadWriteOnce
+          # The backup mount needs its own small volume; the upstream chart
+          # renders it even with databaseBackup disabled, so it cannot be
+          # switched off from the app Application's values.
+          - name: sparkyfitness-backup
+            storageSize: 2Gi
+            accessMode: ReadWriteOnce
+        k8up:
+          backup:
+            enabled: true
+          restore:
+            enabled: false
+        postgresql:
+          enabled: true
+          instances: 1
+          storageSize: 5Gi
+          # Upstream compose pins postgres:18.3; 18.7 is the oldest maintained
+          # 18.x standard variant on ghcr, and the app needs no extensions.
+          imageName: "ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie"
+          databaseName: sparkyfitness_db
+          # One database role, the initdb owner itself: this entry only grants
+          # attributes on that existing role (CNPG ALTERs it, never creates it),
+          # so no passwordSecret is involved — the password stays in CNPG's
+          # sparkyfitness-postgresql-app Secret, which the app reads. superuser
+          # lets the app's migrations drop the extensions older releases
+          # installed; current releases create none.
+          managed:
+            roles:
+              - name: sparkyfitness
+                superuser: true
+                login: true
+          backup:
+            enabled: true
+          # FIRST PROVISIONING: enabling restore flips bootstrap to recovery from
+          # a barman backup that does not exist yet. Flip only for a restore test.
+          restore:
+            enabled: false
+  syncPolicy:
+    syncOptions:
+      - ApplyOutOfSyncOnly=true
+      - CreateNamespace=true
+    automated:
+      prune: true
+      selfHeal: true

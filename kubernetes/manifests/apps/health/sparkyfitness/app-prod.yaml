@@ -1,0 +1,120 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: sparkyfitness
+  namespace: argocd
+  annotations:
+    # After sparkyfitness-common (21): the CNPG cluster, the PVC and the
+    # ExternalSecret the pods read have to be there first.
+    argocd.argoproj.io/sync-wave: "22"
+spec:
+  project: default
+  destination:
+    namespace: sparkyfitness
+    server: https://kubernetes.default.svc
+  source:
+    # Upstream community chart, re-published per app release (chart version ==
+    # app version) with its subcharts vendored into the OCI artifact.
+    repoURL: oci://ghcr.io/codewithcj/charts/sparkyfitness
+    targetRevision: "1.13.2"
+    # Required: Argo CD validates that a source has path or chart. OCI Helm
+    # charts are extracted (single top-level dir flattened), so this is ".".
+    path: "."
+    helm:
+      valuesObject:
+        # The common chart owns PostgreSQL (CNPG); the bundled subchart would
+        # provision a second, unbacked database.
+        postgresql:
+          enabled: false
+        # pg_dumpall against an external database is unsupported. CNPG barman
+        # owns the database backups and k8up owns the uploads/backup PVC.
+        databaseBackup:
+          enabled: false
+        # Database credentials are CNPG's own Secret — this app has no Vault DB
+        # role. It connects as the cluster's initdb owner, for migrations and
+        # for its runtime queries alike.
+        externalDatabase:
+          host: sparkyfitness-postgresql-rw.sparkyfitness.svc
+          port: 5432
+          database: sparkyfitness_db
+          auth:
+            existingSecret: sparkyfitness-postgresql-app
+            existingSecretKeys:
+              username: username
+              password: password
+        server:
+          # Digest below tag: upstream re-tags images and ships breaking changes
+          # between releases, so a mutable tag is not a safe reference.
+          image:
+            tag: v1.13.2
+            digest: sha256:4fb4dbf6b10683c838141574bfe01cd64e0793a321a1c0b3c8f2d9c60e2c043c
+          # Argo renders with `helm template` (no cluster lookup), so the chart's
+          # generated secrets would rotate on every sync and make the
+          # api_encryption_key-encrypted rows unrecoverable.
+          secrets:
+            generate: false
+            existingSecret: sparkyfitness-external-secret
+          # Same role as the owner above, so the same Secret: the app finds the
+          # role already present, verifies its password by connecting, and skips
+          # CREATE ROLE and ALTER ROLE entirely, so no CREATEROLE is needed.
+          appDatabase:
+            existingSecret: sparkyfitness-postgresql-app
+            existingSecretKeys:
+              username: username
+              password: password
+          persistence:
+            # Separate claims per mount: kubelet deadlocks when one pod mounts
+            # the same CSI claim twice (context deadline exceeded, pod stuck in
+            # ContainerCreating). The chart keeps Recreate for the single
+            # replica on the uploads claim.
+            uploads:
+              existingClaim: sparkyfitness-data
+            backup:
+              existingClaim: sparkyfitness-backup
+        frontend:
+          image:
+            tag: v1.13.2
+            digest: sha256:155cb6ad2cc0de06007199f5ba7628c37bdeedbe10068527d855e6f2fc961837
+        config:
+          # Ingress and httpRoute are off, so this value is the only source of
+          # the public origin better-auth redirects and CORS use.
+          frontendUrl: https://sparkyfitness.bhamm-lab.com
+          # Open registration is required: OIDC autoRegister cannot create an
+          # account while signups are disabled, and the database starts empty.
+          # Access is already gated upstream by the Authelia two_factor
+          # authorization policy on this client, so only household Authelia
+          # users can register. Flip back to true once the accounts exist.
+          disableSignup: false
+          oidc:
+            enabled: true
+            providerSlug: authelia
+            providerName: Authelia
+            issuerUrl: https://auth.bhamm-lab.com
+            autoRegister: true
+            # Grants the app's admin role to OIDC users whose groups claim
+            # contains this LLDAP group.
+            adminGroup: "admins"
+            # Authelia emits the groups claim only when the client asks for the
+            # groups scope, so the app must request it.
+            scope: "openid email profile groups"
+            secrets:
+              existingSecret: sparkyfitness-external-secret
+              existingSecretKeys:
+                clientId: oidc_client_id
+                clientSecret: oidc_client_secret
+        # The common chart's Traefik IngressRoute is the single entry point.
+        ingress:
+          enabled: false
+        httpRoute:
+          enabled: false
+        # No network policy for this stack: it is internal-only and the lab
+        # does not netpol internal workloads. The chart's generator stays off.
+        networkPolicy:
+          enabled: false
+  syncPolicy:
+    syncOptions:
+      - ApplyOutOfSyncOnly=true
+      - CreateNamespace=true
+    automated:
+      prune: true
+      selfHeal: true

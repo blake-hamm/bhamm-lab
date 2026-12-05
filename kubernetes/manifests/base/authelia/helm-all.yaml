@@ -436,6 +436,31 @@ spec:
                   access_token_signed_response_alg: "none"
                   userinfo_signed_response_alg: "none"
                   token_endpoint_auth_method: "none"
+                - client_id: "sparkyfitness"
+                  client_name: "SparkyFitness"
+                  client_secret: "$pbkdf2-sha512$310000$ErrB/Xe4V686rvFJjbNeiQ$gFXdvEojIRH8CS.CXyUaKyUw35odV2AFk4MzJUrznJ862ilWfF152PGJpW7EMu379wfHv2Fs4ywbQFFP..nF5A"
+                  public: false
+                  authorization_policy: "two_factor"
+                  require_pkce: false
+                  pkce_challenge_method: ""
+                  # Better Auth SSO callback route is /api/auth/sso/callback/<providerSlug>
+                  # (verified from the live authelia error log at 2026-12-04);
+                  # /oidc-callback is kept only as the upstream-docs-derived spare.
+                  redirect_uris:
+                    - "https://sparkyfitness.bhamm-lab.com/oidc-callback"
+                    - "https://sparkyfitness.bhamm-lab.com/api/auth/sso/callback/authelia"
+                  scopes:
+                    - "openid"
+                    - "profile"
+                    - "groups"
+                    - "email"
+                  response_types:
+                    - "code"
+                  grant_types:
+                    - "authorization_code"
+                  access_token_signed_response_alg: "none"
+                  userinfo_signed_response_alg: "none"
+                  token_endpoint_auth_method: "client_secret_post"
   syncPolicy:
     syncOptions:
       - ApplyOutOfSyncOnly=true

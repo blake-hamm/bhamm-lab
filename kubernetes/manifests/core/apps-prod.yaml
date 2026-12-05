@@ -9,8 +9,8 @@ spec:
   project: default
   source:
     repoURL: https://codeberg.org/blake-hamm/bhamm-lab.git
-    # TEMP test flip (wger #456) — back to main in the Argo UI at merge.
-    targetRevision: feature/wger-training-plane
+    # TEMP test flip (sparkyfitness intake plane) — back to main in the Argo UI at merge.
+    targetRevision: feature/sparkyfitness-intake-plane
     path: kubernetes/manifests/apps
     directory:
       recurse: true

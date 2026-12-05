@@ -210,6 +210,11 @@ data:
         icon: mdi-weight-lifter
         url: https://wger.bhamm-lab.com
         statusCheck: false
+      - title: SparkyFitness
+        description: Nutrition and workout tracking
+        icon: mdi-dumbbell
+        url: https://sparkyfitness.bhamm-lab.com
+        statusCheck: false
       - title: Health receiver
         description: HAE ingest receiver status
         icon: mdi-heart-pulse
