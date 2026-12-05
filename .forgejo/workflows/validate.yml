@@ -31,7 +31,7 @@ jobs:
   lint:
     # registered label of the prod runner (default registration label)
     runs-on: docker
-    container: docker.io/alpine:3.20
+    container: docker.io/alpine:3.25
     steps:
       - name: apk deps
         # grep = GNU grep: alpine's busybox grep has no -P, and without it
@@ -70,7 +70,7 @@ jobs:
           ! grep -rIl "$(printf '\r')" --exclude-dir=.git .
   secrets:
     runs-on: docker
-    container: docker.io/alpine:3.20
+    container: docker.io/alpine:3.25
     steps:
       - name: apk deps
         # gcompat: ripsecrets ships glibc-only builds (run #19: ENOENT
@@ -105,7 +105,7 @@ jobs:
         run: ripsecrets
   k8s-schemas:
     runs-on: docker
-    container: docker.io/alpine:3.20
+    container: docker.io/alpine:3.25
     steps:
       - name: apk deps
         run: apk add --no-cache curl
@@ -126,7 +126,7 @@ jobs:
         run: find kubernetes/manifests \( -name '*.yaml' -o -name '*.yml' \) -print0 | xargs -0 kubeconform -strict -ignore-missing-schemas -kubernetes-version "$KUBE_VERSION" -summary
   ansible:
     runs-on: docker
-    container: docker.io/alpine:3.20
+    container: docker.io/alpine:3.25
     env:
       # prometheus.prometheus 0.29.1 caps ansible-core at <=2.20.99; the
       # uv default (2.21) fails resolution
@@ -168,7 +168,7 @@ jobs:
         run: ANSIBLE_CONFIG=ansible.cfg ANSIBLE_COLLECTIONS_PATH=. uv run --with "$ANSIBLE_CORE_SPEC" --no-project ansible-playbook --syntax-check ansible/main.yml
   image-digests:
     runs-on: docker
-    container: docker.io/alpine:3.20
+    container: docker.io/alpine:3.25
     steps:
       - name: apk deps
         run: apk add --no-cache curl
@@ -255,7 +255,7 @@ jobs:
     needs: [lint, secrets, k8s-schemas, ansible, image-digests]
     if: always()
     runs-on: docker
-    container: docker.io/alpine:3.20
+    container: docker.io/alpine:3.25
     timeout-minutes: 5
     steps:
       - name: apk deps

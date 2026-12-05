@@ -14,7 +14,7 @@ jobs:
   vault-smoke:
     # registered label of the prod runner (default registration label)
     runs-on: docker
-    container: docker.io/alpine:3.20
+    container: docker.io/alpine:3.25
     steps:
       - name: apk deps
         run: apk add --no-cache curl jq unzip bash

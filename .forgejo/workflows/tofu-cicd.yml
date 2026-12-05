@@ -77,7 +77,7 @@ jobs:
     # are the pattern proven on this runner (probe run 183).
     # no checkout needed; the compare API answers changed files
     runs-on: docker
-    container: docker.io/alpine:3.20
+    container: docker.io/alpine:3.25
     timeout-minutes: 5
     outputs:
       stacks: ${{ steps.pick.outputs.stacks }}
@@ -250,7 +250,7 @@ jobs:
     # entirely instead of looping over nothing.
     if: needs.detect.outputs.stacks != ''
     runs-on: docker
-    container: docker.io/alpine:3.20
+    container: docker.io/alpine:3.25
     timeout-minutes: 40
     env:
       STACKS: ${{ needs.detect.outputs.stacks }}
