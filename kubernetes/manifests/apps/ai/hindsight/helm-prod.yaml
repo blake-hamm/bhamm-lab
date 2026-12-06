@@ -98,6 +98,11 @@ spec:
             # returns 2xx; fail over to un-reranked RRF order if TEI still exhausts.
             HINDSIGHT_API_RERANKER_TEI_HTTP_TIMEOUT: "240"
             HINDSIGHT_API_RERANKER_1_PROVIDER: rrf
+            # Candidates per recall capped at 100 (upstream default 300): every
+            # candidate is one /rerank request to the single-replica CPU TEI
+            # reranker, so the cap is the direct lever on its queue depth. Clients
+            # run recall_budget=mid, so no per-budget _MID override is needed.
+            HINDSIGHT_API_RERANKER_MAX_CANDIDATES: "100"
             HINDSIGHT_API_EMBEDDINGS_RETRY_BUDGET: "180"
             HINDSIGHT_API_EMBEDDINGS_MAX_RETRIES: "6"
             # Service-side tuning for one small local model (see docker/docs-site
@@ -108,12 +113,17 @@ spec:
             # timeout, so every retain failed. Global 4 (not 3): retain 2 +
             # consolidation 1 must not sum to the whole pool, or reflect — the only
             # interactive path that needs a permit — queues behind background work
-            # with no timeout. The 4th permit is one background work cannot take.
+            # with no timeout. The 4th permit is one background work cannot take,
+            # which only holds while consolidation is capped at 1: at 4 it took the
+            # whole pool and left the reserve as prose.
+            # Consolidation batch 4, not the upstream 8: the batch is also the unit
+            # the timeout path bisects, so a smaller one shrinks both each prompt and
+            # each retry step against the local 27b — more calls, each cheaper.
             HINDSIGHT_API_LLM_MAX_CONCURRENT: "4"
             HINDSIGHT_API_RETAIN_LLM_MAX_CONCURRENT: "2"
-            HINDSIGHT_API_CONSOLIDATION_LLM_MAX_CONCURRENT: "4"
+            HINDSIGHT_API_CONSOLIDATION_LLM_MAX_CONCURRENT: "1"
             HINDSIGHT_API_CONSOLIDATION_LLM_PARALLELISM: "1"
-            HINDSIGHT_API_CONSOLIDATION_LLM_BATCH_SIZE: "8"
+            HINDSIGHT_API_CONSOLIDATION_LLM_BATCH_SIZE: "4"
             # Collapse the retry stack to one layer: LLM_MAX_RETRIES=1 is 2 attempts
             # (range(n+1)); CONSOLIDATION_MAX_ATTEMPTS=1 is 1 attempt — never 0,
             # which silently does zero LLM calls per batch;
@@ -205,7 +215,8 @@ spec:
             # (2) MAX_CONCURRENT_REQUESTS=512 (the TEI default) is NOT a memory
             #     knob: permits are a semaphore with no allocation attached, and
             #     the api's TEI cross-encoder client issues ONE /rerank request
-            #     PER CANDIDATE (~300 per recall). At 16 permits that produced
+            #     PER CANDIDATE (capped at RERANKER_MAX_CANDIDATES, 100). At 16
+            #     permits that produced
             #     1947 "no permits available" rejections on this pod, 18x HTTP
             #     429 "Model is overloaded" on the api, and 4x fallback to fusion
             #     — hs-rerank-1 never scored a live candidate — while only

@@ -70,7 +70,7 @@ Per profile (inside the pod, `~/.hermes/hindsight/config.json` or `hermes memory
 
 ## Local & small environments tuning
 
-Upstream defaults are sized for a hosted API with elastic capacity. Against a single GPU-hosted model behind LiteLLM they self-amplify: 32 concurrent LLM calls × 4 attempts per call (retries 3) × 4 worker executions fanned one retain into ~16 upstream requests, saturating the model so the 120s per-call timeout became certain rather than occasional — every retain failed. Eleven `HINDSIGHT_API_*` knobs in the `api.env` block of `helm-prod.yaml` fix the shape of that traffic:
+Upstream defaults are sized for a hosted API with elastic capacity. Against a single GPU-hosted model behind LiteLLM they self-amplify: 32 concurrent LLM calls × 4 attempts per call (retries 3) × 4 worker executions fanned one retain into ~16 upstream requests, saturating the model so the 120s per-call timeout became certain rather than occasional — every retain failed. Twelve `HINDSIGHT_API_*` knobs in the `api.env` block of `helm-prod.yaml` fix the shape of that traffic:
 
 | Var | Value | Why |
 |---|---|---|
@@ -78,13 +78,14 @@ Upstream defaults are sized for a hosted API with elastic capacity. Against a si
 | `RETAIN_LLM_MAX_CONCURRENT` | `2` | retain-scoped share of that pool. |
 | `CONSOLIDATION_LLM_MAX_CONCURRENT` | `1` | consolidation is the only background path that retries indefinitely; this is the only cap on it. |
 | `CONSOLIDATION_LLM_PARALLELISM` | `1` | tag groups consolidated sequentially instead of 4-at-once (default 4). No-op unless the bank is tag-fragmented. |
-| `CONSOLIDATION_LLM_BATCH_SIZE` | `2` | memories per consolidation LLM call (default 8) — smaller prompt, smaller failure unit, cheaper bisection. Matches upstream's own local guidance. |
+| `CONSOLIDATION_LLM_BATCH_SIZE` | `4` | facts per consolidation LLM call (default 8) — smaller prompt, and a smaller unit when the timeout path bisects a batch, at the cost of more calls. |
 | `LLM_MAX_RETRIES` | `1` | 2 attempts per call (`range(n+1)`), down from 4. |
 | `CONSOLIDATION_LLM_MAX_RETRIES` | `0` | 1 attempt — `0` is "no retry", not "unlimited". |
 | `CONSOLIDATION_MAX_ATTEMPTS` | `1` | 1 total attempt (`range(1,n+1)`), down from 3. **Never `0`** — the loop body never runs and the batch reports `failed` having made zero LLM calls. |
 | `WORKER_MAX_RETRIES` | `1` | 2 task executions instead of 4. |
 | `WORKER_TASK_RETRY_BACKOFF_SECONDS` | `300` | fixed 300s gap between executions (default 60) so a model cold start can finish before the task is declared terminally failed. |
 | `RETAIN_LLM_TIMEOUT` | `700` | seconds per retain LLM attempt, sized to a real cold start (`qwen-38-27b` needs 180s minimum, ~300s typical, to load). Default 120 guaranteed a timeout on every cold call. |
+| `RERANKER_MAX_CANDIDATES` | `100` | candidates per recall sent to the CPU TEI reranker (default 300). Each candidate is one /rerank request against a single replica, so this is the direct lever on rerank queue depth; clients run `recall_budget=mid`, so no per-budget override is needed. |
 
 - **The `HINDSIGHT_API_` prefix is mandatory** — the process reads only the prefixed name, so `RETAIN_LLM_MAX_CONCURRENT=2` (unprefixed) is silently ignored and the default stands. No warning, no startup error: the value looks applied and is not.
 - **Never `0` on a `*_MAX_CONCURRENT`** — that is a startup `ValueError` (the pod does not boot), not "unlimited".
