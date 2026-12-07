@@ -93,7 +93,7 @@ spec:
             autoRegister: true
             # Grants the app's admin role to OIDC users whose groups claim
             # contains this LLDAP group.
-            adminGroup: "admins"
+            adminGroup: "admin"
             # Authelia emits the groups claim only when the client asks for the
             # groups scope, so the app must request it.
             scope: "openid email profile groups"

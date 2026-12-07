@@ -9,8 +9,9 @@ spec:
   project: default
   source:
     repoURL: https://codeberg.org/blake-hamm/bhamm-lab.git
-    # TEMP test flip (sparkyfitness intake plane) — back to main in the Argo UI at merge.
-    targetRevision: feature/sparkyfitness-intake-plane
+    # TEMP test flip (mealie recipe store) — back to main in the Argo UI at merge;
+    # the pin dangles on purpose until Blake re-pins the root apps post-merge.
+    targetRevision: feature/mealie-recipe-store
     path: kubernetes/manifests/apps
     directory:
       recurse: true

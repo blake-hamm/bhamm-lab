@@ -1,0 +1,179 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mealie
+  namespace: mealie
+  annotations:
+    # After mealie-common (21): the namespace exists with its LimitRange, the
+    # mealie-data PVC is bound (inner wave 1), the CNPG cluster is up (17) and
+    # the k8up schedule (25) is in place before this pod starts.
+    argocd.argoproj.io/sync-wave: "22"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  # /app/data is a single-writer filesystem (uploads, settings, auto-backups):
+  # a RollingUpdate surge pod would mount the same RWO volume from a second pod.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: mealie
+  template:
+    metadata:
+      labels:
+        app: mealie
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mealie
+          image: ghcr.io/mealie-recipes/mealie:v3.32.0@sha256:fcf6e2da559d9cc5f8409218c735a5d95d41ba3dfb1796013807acea8258a112
+          ports:
+            - name: http
+              containerPort: 9000
+              protocol: TCP
+          env:
+            # Public origin: recipe links, share links and the OIDC callback are
+            # built from it, so it must not be the in-cluster service name.
+            - name: BASE_URL
+              value: https://mealie.bhamm-lab.com
+            # Local token signup stays closed: this flag gates the
+            # /users/register route only (mealie/routes/users/registration.py:24)
+            # and password login is off anyway. It does NOT govern OIDC account
+            # creation -- OIDC_SIGNUP_ENABLED does, below.
+            - name: ALLOW_SIGNUP
+              value: "false"
+            # SSO only: the password form is hidden. Escape hatch for a local
+            # admin login is ALLOW_PASSWORD_LOGIN=true plus a pod restart.
+            - name: ALLOW_PASSWORD_LOGIN
+              value: "false"
+            - name: TZ
+              value: America/Denver
+            - name: PUID
+              value: "1000"
+            - name: PGID
+              value: "1000"
+            # OIDC via Authelia. The client is registered in
+            # base/authelia/helm-all.yaml; the secret is required (no optional
+            # flag) because a half-configured OIDC Mealie refuses to start.
+            - name: OIDC_AUTH_ENABLED
+              value: "true"
+            - name: OIDC_CONFIGURATION_URL
+              value: "https://auth.bhamm-lab.com/.well-known/openid-configuration"
+            - name: OIDC_CLIENT_ID
+              value: "mealie"
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: mealie-external-secret
+                  key: OIDC_CLIENT_SECRET
+            # Group gating off the IdP's groups claim: members of the LLDAP
+            # group `admin` are Mealie admins, members of `user` may log in.
+            # Both arrive in the claim the client requests via the groups scope.
+            - name: OIDC_ADMIN_GROUP
+              value: admin
+            - name: OIDC_USER_GROUP
+              value: user
+            # Auto-provision the account on first OIDC login. v3.32.0 gates this
+            # on OIDC_SIGNUP_ENABLED
+            # (mealie/core/security/providers/openid_provider.py:110-113); the
+            # default is true and it is pinned so a settings default change
+            # cannot silently close signup. ALLOW_SIGNUP does not reach OIDC.
+            - name: OIDC_SIGNUP_ENABLED
+              value: "true"
+            # Authelia only emits the groups claim when the client asks for the
+            # groups scope, and OIDC_ADMIN_GROUP reads that claim.
+            - name: OIDC_SCOPES_OVERRIDE
+              value: "openid profile email groups"
+            # Mealie requires its name claim in the ID token / userinfo. Authelia
+            # omits `name` when the LDAP displayName is empty (and LLDAP is
+            # gitops-managed, so the attribute is intentionally not hand-set);
+            # preferred_username is emitted from uid unconditionally.
+            - name: OIDC_NAME_CLAIM
+              value: preferred_username
+            # Postgres, not SQLite: the cluster is the CNPG one from
+            # mealie-common and every credential is a key of its app Secret.
+            - name: DB_ENGINE
+              value: postgres
+            - name: POSTGRES_SERVER
+              valueFrom:
+                secretKeyRef:
+                  name: mealie-postgresql-app
+                  key: host
+            - name: POSTGRES_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: mealie-postgresql-app
+                  key: port
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: mealie-postgresql-app
+                  key: dbname
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: mealie-postgresql-app
+                  key: username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: mealie-postgresql-app
+                  key: password
+          # TCP probes only: no HTTP path is guaranteed stable across Mealie
+          # releases, and a wrong path would hold the pod unready forever.
+          readinessProbe:
+            tcpSocket:
+              port: 9000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 9000
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              # Whole cores as the integer 1: 1000m makes Argo compare unequal
+              # against the canonicalised value forever.
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /app/data
+              name: mealie-data
+      volumes:
+        - name: mealie-data
+          persistentVolumeClaim:
+            claimName: mealie-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mealie
+  namespace: mealie
+  annotations:
+    argocd.argoproj.io/sync-wave: "22"
+spec:
+  type: ClusterIP
+  selector:
+    app: mealie
+  ports:
+    - name: http
+      port: 9000
+      targetPort: http
+      protocol: TCP

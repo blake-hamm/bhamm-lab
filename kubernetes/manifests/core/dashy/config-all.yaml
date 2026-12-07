@@ -215,6 +215,11 @@ data:
         icon: mdi-dumbbell
         url: https://sparkyfitness.bhamm-lab.com
         statusCheck: false
+      - title: Mealie
+        description: Recipes and meal planning
+        icon: mdi-silverware-fork-knife
+        url: https://mealie.bhamm-lab.com
+        statusCheck: false
       - title: Health receiver
         description: HAE ingest receiver status
         icon: mdi-heart-pulse

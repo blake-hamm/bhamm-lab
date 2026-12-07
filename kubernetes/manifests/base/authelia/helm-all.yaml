@@ -461,6 +461,30 @@ spec:
                   access_token_signed_response_alg: "none"
                   userinfo_signed_response_alg: "none"
                   token_endpoint_auth_method: "client_secret_post"
+                - client_id: "mealie"
+                  client_name: "Mealie"
+                  client_secret: "$pbkdf2-sha512$310000$IvFzWSP/euRpsSaTsChf3w$FUvNQjYQAXZ87.aJD02HDdMo/cVOwtbDFMp1CNZFWBj3G1tZ8H9Zg0M2gUQMSbnnnPv6ySAzlrXnT02VujUVRg"
+                  public: false
+                  authorization_policy: "two_factor"
+                  # Mealie performs the Authorization Code flow with PKCE and
+                  # checks the email_verified claim, so both are enforced here.
+                  require_pkce: true
+                  pkce_challenge_method: "S256"
+                  # Mealie builds the callback from BASE_URL + /login.
+                  redirect_uris:
+                    - "https://mealie.bhamm-lab.com/login"
+                  scopes:
+                    - "openid"
+                    - "profile"
+                    - "groups"
+                    - "email"
+                  response_types:
+                    - "code"
+                  grant_types:
+                    - "authorization_code"
+                  access_token_signed_response_alg: "none"
+                  userinfo_signed_response_alg: "none"
+                  token_endpoint_auth_method: "client_secret_basic"
   syncPolicy:
     syncOptions:
       - ApplyOutOfSyncOnly=true
