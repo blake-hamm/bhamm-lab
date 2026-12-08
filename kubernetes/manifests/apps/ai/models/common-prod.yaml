@@ -43,7 +43,9 @@ spec:
                 property: s3_secret_key
         postgresql:
           enabled: true
-          storageSize: 50Gi
+          # Backs the mlflow and phoenix databases; neither sets a retention
+          # policy, so this grows with LLM call volume. 100Gi restores headroom.
+          storageSize: 100Gi
           backup:
             enabled: true
           restore:
