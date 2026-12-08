@@ -106,3 +106,5 @@ EXPOSE 8080
 # --app-dir /app makes the import root explicit, so the app is importable
 # regardless of the working directory.
 CMD ["uvicorn", "receiver.app:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8080", "--no-access-log"]
+
+# tag-test 2026-12-08: trivial bump to trigger the #468 sha-tag build (inert comment)
