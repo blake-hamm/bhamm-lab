@@ -32,11 +32,11 @@ spec:
           # Do NOT set runAsNonRoot / drop ALL caps — stage2 needs them.
           # Derived from nousresearch/hermes-agent:v0.23.5 by docker/hermes/Dockerfile,
           # which adds the hindsight plugin's python deps (they belong in this venv and
-          # the pod overlay loses runtime installs). Built and pushed to :latest by
-          # forgejo-docker-all on any docker/ change, so pull Always.
+          # the pod overlay loses runtime installs). forgejo-docker-all pushes
+          # :latest + :sha-<short> on docker/ changes; the #468 pin-bump handler
+          # keeps this tag current.
           # Bump the Dockerfile FROM by hand: upstream moved off date-stamped tags.
-          image: harbor.bhamm-lab.com/library/hermes:latest
-          imagePullPolicy: Always
+          image: harbor.bhamm-lab.com/library/hermes:sha-6e86e6b
           args:
             - gateway
             - run
@@ -136,8 +136,7 @@ spec:
         # The disable-* flags only silence container noise (no dbus, GPU or Google
         # services here): Vulkan/dawn, GCM registration, component updates.
         - name: chromium-cdp
-          image: harbor.bhamm-lab.com/library/hermes:latest
-          imagePullPolicy: Always
+          image: harbor.bhamm-lab.com/library/hermes:sha-6e86e6b
           command:
             - /bin/sh
             - -c
