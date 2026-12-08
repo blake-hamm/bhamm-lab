@@ -2602,7 +2602,7 @@ spec:
               storage: "80Gi"
             image:
               repository: harbor.bhamm-lab.com/library/vllm-radiance-mxfp4
-              tag: latest
+              tag: sha-fab382b
             nodeSelector:
               kubernetes.io/hostname: prod-talos-worker-amd-r9700
             hfToken:
@@ -2611,7 +2611,7 @@ spec:
               secretKey: hf_token
             initContainers:
               - name: setup
-                image: harbor.bhamm-lab.com/library/vllm-radiance-mxfp4:latest
+                image: harbor.bhamm-lab.com/library/vllm-radiance-mxfp4:sha-fab382b
                 command:
                   - /bin/bash
                   - -lc
