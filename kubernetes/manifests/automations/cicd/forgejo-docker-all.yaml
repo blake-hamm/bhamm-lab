@@ -66,6 +66,15 @@ spec:
                 serviceAccountName: argo-workflow
                 entrypoint: main
                 onExit: exit-handler
+                # Workflow-level output: Argo resolves {{workflow.outputs.parameters.*}}
+                # against the workflow spec's outputs, not a template's. Declaring it
+                # here (rather than on the main DAG) is what lets the exit handler's
+                # pin-bump step resolve the built-image list at submit time.
+                outputs:
+                  parameters:
+                    - name: dockerfiles
+                      valueFrom:
+                        parameter: "{{tasks.extract-dockerfiles.outputs.parameters.dockerfiles}}"
                 arguments:
                   parameters:
                     - name: commits
@@ -131,13 +140,6 @@ spec:
                               - name: docker-config
                                 from: "{{tasks.prepare-config.outputs.artifacts.docker-creds}}"
                           withParam: "{{tasks.extract-dockerfiles.outputs.result}}"
-                    outputs:
-                      # Surfaces the built-image list to the exit handler as a
-                      # workflow output (workflow.outputs.parameters.dockerfiles).
-                      parameters:
-                        - name: dockerfiles
-                          valueFrom:
-                            parameter: "{{tasks.extract-dockerfiles.outputs.parameters.dockerfiles}}"
                   - name: extract-dockerfiles
                     inputs:
                       parameters:
