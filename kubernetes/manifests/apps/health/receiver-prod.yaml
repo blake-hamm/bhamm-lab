@@ -36,7 +36,7 @@ spec:
       containers:
         - name: receiver
           # Built from docker/health-receiver/ by the docker/ push pipeline.
-          image: harbor.bhamm-lab.com/library/health-receiver:sha-71532de
+          image: harbor.bhamm-lab.com/library/health-receiver:sha-5e824f7
           ports:
             - name: http
               containerPort: 8080
