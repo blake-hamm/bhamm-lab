@@ -112,3 +112,5 @@ CMD ["uvicorn", "receiver.app:app", "--app-dir", "/app", "--host", "0.0.0.0", "-
 # tag-test 2 (2026-12-08): second bump to prove the #472 auto pin-bump PR fires on merge
 
 # tag-test 3 (2026-12-08): retry after sensor restart; the 3a5580b push never became a workflow
+
+# tag-test 4 (2026-12-08): re-fire after the dockerfiles output-level fix
