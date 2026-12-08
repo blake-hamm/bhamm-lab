@@ -66,15 +66,6 @@ spec:
                 serviceAccountName: argo-workflow
                 entrypoint: main
                 onExit: exit-handler
-                # Workflow-level output: Argo resolves {{workflow.outputs.parameters.*}}
-                # against the workflow spec's outputs, not a template's. Declaring it
-                # here (rather than on the main DAG) is what lets the exit handler's
-                # pin-bump step resolve the built-image list at submit time.
-                outputs:
-                  parameters:
-                    - name: dockerfiles
-                      valueFrom:
-                        parameter: "{{tasks.extract-dockerfiles.outputs.parameters.dockerfiles}}"
                 arguments:
                   parameters:
                     - name: commits
@@ -151,12 +142,17 @@ spec:
                           raw:
                             data: "{{inputs.parameters.commits}}"
                     outputs:
-                      # Republished for the exit handler's pin-bump step: the PR
-                      # must cover exactly the images this push built.
+                      # globalName makes the controller export this parameter as
+                      # workflow.outputs.parameters.dockerfiles when this task
+                      # finishes (Argo "Global" outputs -- there is no workflow
+                      # spec-level outputs declaration). That global is what the
+                      # exit handler's pin-bump step consumes, so its PR covers
+                      # exactly the images this push built.
                       parameters:
                         - name: dockerfiles
                           valueFrom:
                             path: /tmp/dockerfiles.json
+                          globalName: dockerfiles
                     script:
                       image: python:3.14-alpine
                       command: [python]
