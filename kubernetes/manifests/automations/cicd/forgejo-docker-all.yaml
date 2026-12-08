@@ -15,19 +15,15 @@ spec:
       eventName: push
       filters:
         script: |-
-          -- Builds are main-only. The mirror can lag by hours, so without this
-          -- guard a stale feature-branch push touching docker/ would rebuild
-          -- from that branch and overwrite the production :latest tag.
-          if (event.body.ref or "") ~= "refs/heads/main" then
-              return false
-          end
-
-          -- A push that CREATES main carries no commit data (empty commit
+          -- A push that CREATES a branch carries no commit data (empty commit
           -- list, all-zero "before"). Accept it so the changed paths can be
-          -- resolved from the compare API below. The main-only guard above
-          -- already excludes tag creations and other refs.
+          -- resolved from the compare API below. Zero-commit tag creations stay
+          -- out: this guard also requires an all-zero "before" and a
+          -- refs/heads/ ref. A tag push that carries commits is left to the
+          -- commit loop further down.
           if (event.body.commits == nil or #event.body.commits == 0)
-              and string.match(event.body.before or "", "^0+$") then
+              and string.match(event.body.before or "", "^0+$")
+              and string.sub(event.body.ref or "", 1, 11) == "refs/heads/" then
               return true
           end
 
