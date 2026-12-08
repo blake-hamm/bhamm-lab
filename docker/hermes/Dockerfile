@@ -27,3 +27,5 @@ RUN set -eux; \
     ln -sf "$(dirname "$uv")/uvx" /usr/local/bin/uvx; \
     uv --version; \
     uvx --version
+
+# tag-test 1 (2026-12-08): #468 sha-tag build trigger (inert comment)
