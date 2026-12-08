@@ -98,3 +98,5 @@ RUN bash -lc '\
  python3 /opt/bake_aiter_core.py \
    && echo "[build] aiter module_aiter_core prebuilt OK" \
    || echo "[build] WARNING: aiter JIT prebake failed; startup will JIT module_aiter_core (~36 s)"'
+
+# tag-test 1 (2026-12-08): #468 sha-tag build trigger (inert comment)
