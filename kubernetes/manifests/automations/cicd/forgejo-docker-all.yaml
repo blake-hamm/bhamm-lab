@@ -15,15 +15,19 @@ spec:
       eventName: push
       filters:
         script: |-
-          -- A push that CREATES a branch carries no commit data (empty commit
+          -- Builds are main-only. The mirror can lag by hours, so without this
+          -- guard a stale feature-branch push touching docker/ would rebuild
+          -- from that branch and overwrite the production :latest tag.
+          if (event.body.ref or "") ~= "refs/heads/main" then
+              return false
+          end
+
+          -- A push that CREATES main carries no commit data (empty commit
           -- list, all-zero "before"). Accept it so the changed paths can be
-          -- resolved from the compare API below. Zero-commit tag creations stay
-          -- out: this guard also requires an all-zero "before" and a
-          -- refs/heads/ ref. A tag push that carries commits is left to the
-          -- commit loop further down.
+          -- resolved from the compare API below. The main-only guard above
+          -- already excludes tag creations and other refs.
           if (event.body.commits == nil or #event.body.commits == 0)
-              and string.match(event.body.before or "", "^0+$")
-              and string.sub(event.body.ref or "", 1, 11) == "refs/heads/" then
+              and string.match(event.body.before or "", "^0+$") then
               return true
           end
 
@@ -123,6 +127,8 @@ spec:
                             parameters:
                               - name: dockerfile
                                 value: "{{item}}"
+                              - name: git-sha
+                                value: "{{inputs.parameters.git-sha}}"
                             artifacts:
                               - name: repository
                                 from: "{{tasks.clone-repo.outputs.artifacts.repo}}"
@@ -241,6 +247,7 @@ spec:
                     inputs:
                       parameters:
                         - name: dockerfile
+                        - name: git-sha
                       artifacts:
                         - name: repository
                           path: /workspace
@@ -271,10 +278,17 @@ spec:
                           context_dir=$(dirname "$full_path")
                           image_name=$(basename "$context_dir")
 
+                          # Immutable tag: first 7 chars of the pushed commit SHA.
+                          # :latest is still pushed as a transition alias until the
+                          # deploy manifests pin the sha tags (#468).
+                          git_sha="{{inputs.parameters.git-sha}}"
+                          short_sha=$(printf '%s' "$git_sha" | cut -c1-7)
+
                           /kaniko/executor \
                             --context "dir://$context_dir" \
                             --dockerfile "$full_path" \
                             --destination "harbor.bhamm-lab.com/library/$image_name:latest" \
+                            --destination "harbor.bhamm-lab.com/library/$image_name:sha-$short_sha" \
                             --skip-tls-verify \
                             --verbosity=debug
                   - name: exit-handler
