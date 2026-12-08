@@ -131,6 +131,13 @@ spec:
                               - name: docker-config
                                 from: "{{tasks.prepare-config.outputs.artifacts.docker-creds}}"
                           withParam: "{{tasks.extract-dockerfiles.outputs.result}}"
+                    outputs:
+                      # Surfaces the built-image list to the exit handler as a
+                      # workflow output (workflow.outputs.parameters.dockerfiles).
+                      parameters:
+                        - name: dockerfiles
+                          valueFrom:
+                            parameter: "{{tasks.extract-dockerfiles.outputs.parameters.dockerfiles}}"
                   - name: extract-dockerfiles
                     inputs:
                       parameters:
@@ -141,6 +148,13 @@ spec:
                           path: /tmp/input.json
                           raw:
                             data: "{{inputs.parameters.commits}}"
+                    outputs:
+                      # Republished for the exit handler's pin-bump step: the PR
+                      # must cover exactly the images this push built.
+                      parameters:
+                        - name: dockerfiles
+                          valueFrom:
+                            path: /tmp/dockerfiles.json
                     script:
                       image: python:3.14-alpine
                       command: [python]
@@ -199,6 +213,8 @@ spec:
                                                         if f.get('status') in ('added', 'modified')])
 
                         print(json.dumps(docker_files))
+                        with open('/tmp/dockerfiles.json', 'w') as f:
+                            f.write(json.dumps(docker_files))
                   - name: prepare-docker-config
                     outputs:
                       artifacts:
@@ -299,6 +315,26 @@ spec:
                                 value: "{{workflow.parameters.git-sha}}"
                               - name: state
                                 value: "{{=workflow.status == 'Succeeded' ? 'success' : 'failure'}}"
+                      # Runs after the build status is posted, so a Codeberg API
+                      # problem here can never leave the mirror without a verdict.
+                      # continueOn.failed keeps a pin-bump failure visible (red node,
+                      # ERROR lines in its log) without flipping a successful build
+                      # red -- the status step above already said "success".
+                      - - name: pin-bump
+                          when: "{{workflow.status}} == Succeeded"
+                          continueOn:
+                            failed: true
+                          templateRef:
+                            name: docker-pin-bump
+                            template: docker-pin-bump
+                          arguments:
+                            parameters:
+                              - name: dockerfiles
+                                value: "{{workflow.outputs.parameters.dockerfiles}}"
+                              - name: branch
+                                value: "{{workflow.parameters.branch}}"
+                              - name: git-sha
+                                value: "{{workflow.parameters.git-sha}}"
           parameters:
             - src:
                 dependencyName: forgejo-push-event

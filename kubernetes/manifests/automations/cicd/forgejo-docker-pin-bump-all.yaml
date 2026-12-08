@@ -1,0 +1,279 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: docker-pin-bump
+  namespace: argo
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  entrypoint: docker-pin-bump
+  templates:
+    # Runs from forgejo-docker-changes' onExit: after a push to main built and
+    # pushed docker/ images, move the consumer manifests that already pin a
+    # :sha-<short> tag onto the new short sha and open ONE follow-up PR (issue
+    # #468). Nothing here merges anything, and it never rewrites :latest -> sha:
+    # the manifests that still pin :latest are skipped on purpose until the
+    # manifest-pin sweep lands.
+    #
+    # Gate + failure policy, in the caller: the step is guarded by
+    # `when: workflow.status == Succeeded` (a failed build never opens a PR and a
+    # feature-branch push never reaches it, the script also re-checks the ref) and
+    # carries continueOn.failed so a Codeberg API problem shows up as a red node
+    # with loud ERROR lines without retro-redding the build status that
+    # forgejo-status already posted.
+    - name: docker-pin-bump
+      inputs:
+        parameters:
+          - name: dockerfiles
+          - name: branch
+          - name: git-sha
+      script:
+        image: python:3.14-alpine
+        command: [python]
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        env:
+          # dockerfiles comes straight from extract-dockerfiles (the same list
+          # kaniko used as withParam), so the PR covers exactly what was built.
+          - name: DOCKERFILES
+            value: "{{inputs.parameters.dockerfiles}}"
+          - name: BRANCH
+            value: "{{inputs.parameters.branch}}"
+          - name: GIT_SHA
+            value: "{{inputs.parameters.git-sha}}"
+          # Same Codeberg PAT Renovate uses for PRs on this repo; mounted the way
+          # forgejo-status mounts forgejo-token.
+          - name: CODEBERG_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: argo-external-secret
+                key: renovate-token
+        source: |
+          #!/usr/bin/env python
+          """Pin-bump: after a successful main-branch docker build, move consumer manifests
+          from :sha-<old> to :sha-<new> for exactly the images this push built, and open one
+          follow-up PR. Never converts :latest -> :sha (that is the separate manifest-pin
+          sweep); never opens a PR from a feature branch; a no-op run exits 0 green.
+          """
+          import base64
+          import json
+          import os
+          import re
+          import sys
+          import urllib.error
+          import urllib.request
+
+          API = os.environ.get('API_BASE', 'https://codeberg.org/api/v1/repos/blake-hamm/bhamm-lab')
+          REGISTRY_PATH = 'harbor.bhamm-lab.com/library/'
+
+          # image name (docker/<dir>) -> consumer manifest paths. Fixed allow-list; one
+          # image may be referenced from two places (vllm: helm repository/tag entry plus
+          # an inline initContainer image), so both files are listed.
+          CONSUMERS = {
+              'health-receiver': ['kubernetes/manifests/apps/health/receiver-prod.yaml'],
+              'hermes': ['kubernetes/manifests/apps/ai/hermes/deploy-prod.yaml'],
+              'litellm-custom': ['kubernetes/manifests/apps/ai/litellm/helm-prod.yaml'],
+              'vllm-radiance-mxfp4': ['kubernetes/manifests/apps/ai/models/helm-prod.yaml'],
+              'docs-site': ['kubernetes/manifests/core/docs/deploy-all.yaml'],
+              'site': ['kubernetes/manifests/core/site/deploy-all.yaml'],
+              'sops-vault-sync': ['kubernetes/manifests/automations/cicd/template-sops-vault-sync-all.yaml'],
+              'intel-gpu-exporter': ['kubernetes/manifests/apps/intel-gpu/exporter-prod.yaml'],
+          }
+
+          TAG = r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}'
+          REPO_LINE_RE = re.compile(r'^(\s*repository:\s*)' + re.escape(REGISTRY_PATH) + r'([A-Za-z0-9_.-]+)\s*$')
+          TAG_LINE_RE = re.compile(r'^(\s*tag:\s*)(["\']?)(' + TAG + r')\2\s*$')
+          INLINE_RE = re.compile(re.escape(REGISTRY_PATH) + r'([A-Za-z0-9_.-]+):(' + TAG + r')')
+          SHA_TAG_RE = re.compile(r'^sha-[0-9a-f]{7,40}$')
+
+
+          def api(method, path, payload=None):
+              data = json.dumps(payload).encode() if payload is not None else None
+              req = urllib.request.Request(API + path, data=data, method=method)
+              req.add_header('Authorization', 'token ' + os.environ.get('CODEBERG_TOKEN', ''))
+              req.add_header('Content-Type', 'application/json')
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as resp:
+                      raw = resp.read()
+                      return resp.status, (json.loads(raw) if raw else {})
+              except urllib.error.HTTPError as exc:
+                  return exc.code, (exc.read() or b'{}')
+
+
+          def fetch(path, ref='main'):
+              status, body = api('GET', '/contents/' + path + '?ref=' + ref)
+              if status != 200:
+                  sys.exit('ERROR: GET contents %s@%s failed: HTTP %s %s' % (path, ref, status, body))
+              return base64.b64decode(body['content']).decode(), body['sha']
+
+
+          def built_images(dockerfiles):
+              """docker/<dir>/Dockerfile -> <dir>; mirrors kaniko's image name (basename of ctx dir)."""
+              names = []
+              for path in dockerfiles or []:
+                  parts = path.split('/')
+                  if len(parts) >= 2 and parts[0] == 'docker' and parts[1] not in names:
+                      names.append(parts[1])
+              return names
+
+
+          def bump_text(text, image, new_tag, notes, path):
+              """Rewrite only existing :sha-<hex> pins for `image`. Returns (text, changed)."""
+              lines = text.split('\n')
+              changed = 0
+              for i, line in enumerate(lines):
+                  m = INLINE_RE.search(line)
+                  if m and m.group(1) == image:
+                      old = m.group(2)
+                      if SHA_TAG_RE.match(old):
+                          if old != new_tag:
+                              lines[i] = line[:m.start(2)] + new_tag + line[m.end(2):]
+                              notes.append('%s: %s %s -> %s' % (path, image, old, new_tag))
+                              changed += 1
+                          else:
+                              notes.append('%s: %s already at %s' % (path, image, new_tag))
+                      else:
+                          notes.append('SKIP %s: %s pins :%s, not a sha tag '
+                                       '(the :latest -> sha conversion is the manifest sweep, not this job)'
+                                       % (path, image, old))
+                      continue
+                  m = REPO_LINE_RE.match(line)
+                  if m and m.group(2) == image:
+                      for j in range(i + 1, min(i + 6, len(lines))):
+                          t = TAG_LINE_RE.match(lines[j])
+                          if not t:
+                              continue
+                          old = t.group(3)
+                          if SHA_TAG_RE.match(old):
+                              if old != new_tag:
+                                  q = t.group(2) or ''
+                                  lines[j] = t.group(1) + q + new_tag + q
+                                  notes.append('%s: %s tag %s -> %s' % (path, image, old, new_tag))
+                                  changed += 1
+                              else:
+                                  notes.append('%s: %s tag already at %s' % (path, image, new_tag))
+                          else:
+                              notes.append('SKIP %s: %s tag pins %s, not a sha tag '
+                                           '(the :latest -> sha conversion is the manifest sweep, not this job)'
+                                           % (path, image, old))
+                          break
+              return '\n'.join(lines), changed
+
+
+          def main():
+              new_sha = os.environ.get('GIT_SHA', '')
+              branch = os.environ.get('BRANCH', '').replace('refs/heads/', '')
+              dockerfiles_raw = os.environ.get('DOCKERFILES', '[]')
+              if branch != 'main':
+                  print('SKIP: push was to branch %r, not main -- feature builds never open a pin PR' % branch)
+                  return 0
+              if not new_sha:
+                  sys.exit('ERROR: GIT_SHA is empty, cannot derive the new tag')
+              new_tag = 'sha-' + new_sha[:7]
+
+              try:
+                  dockerfiles = json.loads(dockerfiles_raw)
+              except ValueError:
+                  sys.exit('ERROR: DOCKERFILES is not JSON: %r' % dockerfiles_raw[:200])
+              images = built_images(dockerfiles)
+              if not images:
+                  print('SKIP: this push built no docker/ images')
+                  return 0
+              print('built images: %s' % ', '.join(images))
+
+              notes = []
+              targets = []  # (path, [images]) in first-seen order
+              for image in images:
+                  paths = CONSUMERS.get(image)
+                  if not paths:
+                      notes.append('SKIP: image %s has no mapped consumer manifest' % image)
+                      continue
+                  for path in paths:
+                      for entry in targets:
+                          if entry[0] == path:
+                              entry[1].append(image)
+                              break
+                      else:
+                          targets.append((path, [image]))
+              if not targets:
+                  print('SKIP: none of the built images has a consumer manifest')
+                  return 0
+
+              updates = {}
+              for path, path_images in targets:
+                  text, blob_sha = fetch(path)
+                  changed = 0
+                  for image in path_images:
+                      text, n = bump_text(text, image, new_tag, notes, path)
+                      changed += n
+                  if changed:
+                      updates[path] = {'content': text, 'sha': blob_sha}
+              for note in notes:
+                  print(note)
+              if not updates:
+                  print('SKIP: no manifest needed a change (already at %s, or not sha-pinned) -- exit 0' % new_tag)
+                  return 0
+
+              new_branch = 'ci/auto-pin-' + new_sha[:7]
+              status, body = api('POST', '/branches', {'new_branch_name': new_branch, 'old_branch_name': 'main'})
+              if status not in (201, 409):
+                  sys.exit('ERROR: branch create %s failed: HTTP %s %s' % (new_branch, status, body))
+              if status == 409:
+                  print('branch %s already exists, reusing it' % new_branch)
+
+              by_path = dict(targets)
+              for path, entry in updates.items():
+                  content = base64.b64encode(entry['content'].encode()).decode()
+                  payload = {'content': content, 'sha': entry['sha'], 'branch': new_branch,
+                             'message': 'ci: pin %s to %s' % (os.path.basename(path), new_tag)}
+                  status, body = api('PUT', '/contents/' + path, payload)
+                  if status == 409:
+                      # The branch already carried a bump from an earlier run: rebase the
+                      # edit onto the branch's copy and retry once.
+                      print('retrying %s against %s (blob sha moved)' % (path, new_branch))
+                      text, blob_sha = fetch(path, new_branch)
+                      for image in by_path[path]:
+                          text, _ = bump_text(text, image, new_tag, [], path)
+                      if text == fetch(path, new_branch)[0]:
+                          print('SKIP %s: %s already pins %s' % (path, new_branch, new_tag))
+                          continue
+                      payload['content'] = base64.b64encode(text.encode()).decode()
+                      payload['sha'] = blob_sha
+                      status, body = api('PUT', '/contents/' + path, payload)
+                  if status not in (200, 201):
+                      sys.exit('ERROR: PUT contents %s failed: HTTP %s %s' % (path, status, body))
+                  print('updated %s on %s' % (path, new_branch))
+
+              files = '\n'.join('- `%s`' % p for p in sorted(updates))
+              pull_body = (
+                  'Automated pin bump from the docker build workflow (refs #468).\n\n'
+                  'The push to `main` built these images and tagged them `%s`:\n\n'
+                  '%s\n\n'
+                  'This PR moves the manifests that already pin a sha tag onto the new tag.\n'
+                  'Images whose consumers still pin `:latest` were skipped on purpose -- that\n'
+                  'conversion is the manifest sweep, not this job.\n\n'
+                  'Nothing merges automatically: review and merge by hand.\n' % (new_tag, files)
+              )
+              status, body = api('POST', '/pulls', {
+                  'title': 'ci: pin built images to %s (#468)' % new_tag,
+                  'body': pull_body,
+                  'head': new_branch,
+                  'base': 'main',
+              })
+              if status in (200, 201):
+                  print('opened PR #%s: %s' % (body.get('number'), body.get('html_url')))
+              elif status == 409:
+                  print('SKIP: a PR for %s is already open -- nothing to do' % new_branch)
+              else:
+                  sys.exit('ERROR: PR create failed: HTTP %s %s' % (status, body))
+              return 0
+
+
+          if __name__ == '__main__':
+              sys.exit(main())
