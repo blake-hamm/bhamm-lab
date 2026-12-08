@@ -108,3 +108,5 @@ EXPOSE 8080
 CMD ["uvicorn", "receiver.app:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8080", "--no-access-log"]
 
 # tag-test 2026-12-08: trivial bump to trigger the #468 sha-tag build (inert comment)
+
+# tag-test 2 (2026-12-08): second bump to prove the #472 auto pin-bump PR fires on merge
