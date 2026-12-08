@@ -124,14 +124,19 @@ spec:
           labels:
             release: monitor
         ingester:
-          # Fleet sweep #361: components ran BestEffort; pin a small guaranteed floor.
+          # OOMKilled at the 1Gi limit (13 restarts/7d, 7d working-set peak
+          # 1,073,397,760 B = 99.97% of 1Gi) while sibling loki components run
+          # below 25% of the same blanket 1Gi cap. The uniform "#361 floor"
+          # limits under-sized the ingester; give it a deliberate 2Gi limit for
+          # headroom and lift the request to 512Mi (node prod-talos-worker-0 has
+          # 5.4GiB request headroom; 2Gi < its 2.75GiB 7d-min free RAM).
           resources:
             requests:
               cpu: 50m
-              memory: 192Mi
+              memory: 512Mi
             limits:
               cpu: 500m
-              memory: 1Gi
+              memory: 2Gi
           extraArgs:
             - '-config.expand-env=true'
           extraEnv:
