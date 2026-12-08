@@ -18,7 +18,7 @@ spec:
           - name: repository
             path: /workspace
       container:
-        image: harbor.bhamm-lab.com/library/sops-vault-sync:latest
+        image: harbor.bhamm-lab.com/library/sops-vault-sync:sha-6e86e6b
         command: ["/bin/bash", "-c"]
         args:
           - |

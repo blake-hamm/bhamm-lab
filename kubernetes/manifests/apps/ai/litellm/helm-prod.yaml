@@ -25,8 +25,7 @@ spec:
         replicaCount: 1
         image:
           repository: harbor.bhamm-lab.com/library/litellm-custom
-          pullPolicy: Always
-          tag: "latest"
+          tag: "sha-6e86e6b"
         deploymentAnnotations:
           reloader.stakater.com/auto: "true"
         masterkeySecretName: "litellm-external-secret"

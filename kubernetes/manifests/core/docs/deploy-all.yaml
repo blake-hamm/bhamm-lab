@@ -26,8 +26,7 @@ spec:
     spec:
       containers:
         - name: docs-server
-          image: harbor.bhamm-lab.com/library/docs-site:latest
-          imagePullPolicy: Always
+          image: harbor.bhamm-lab.com/library/docs-site:sha-6e86e6b
           ports:
             - containerPort: 80
           resources:
