@@ -32,3 +32,5 @@ RUN curl -LO https://github.com/getsops/sops/releases/download/v3.10.2/sops-v3.1
     chmod +x /usr/local/bin/sops
 
 WORKDIR /workspace
+
+# tag-test 1 (2026-12-08): #468 sha-tag build trigger (inert comment)

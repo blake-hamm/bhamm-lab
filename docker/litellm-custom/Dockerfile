@@ -4,3 +4,5 @@ FROM ghcr.io/berriai/litellm:v1.108.0
 
 COPY --from=uvbin /uv /usr/local/bin/uv
 RUN uv pip install --python /app/.venv/bin/python "mlflow>=3.1.4"
+
+# tag-test 1 (2026-12-08): #468 sha-tag build trigger (inert comment)

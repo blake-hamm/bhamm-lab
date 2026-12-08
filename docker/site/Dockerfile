@@ -33,3 +33,5 @@ USER caddy
 EXPOSE 8080
 
 ENTRYPOINT ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+
+# tag-test 1 (2026-12-08): #468 sha-tag build trigger (inert comment)
