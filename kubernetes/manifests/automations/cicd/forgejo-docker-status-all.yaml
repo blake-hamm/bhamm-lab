@@ -1,0 +1,271 @@
+apiVersion: argoproj.io/v1alpha1
+kind: WorkflowTemplate
+metadata:
+  name: docker-status
+  namespace: argo
+  annotations:
+    argocd.argoproj.io/sync-wave: "7"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  entrypoint: docker-status
+  templates:
+    # Posts per-image cicd/docker:<image> commit statuses on the Codeberg head
+    # commit of the push. Two modes share one implementation:
+    #
+    #   pending -- claim "building..." for every image the sensor is about to
+    #              build, right after extract-dockerfiles, so a docker-touching
+    #              PR is unmergeable from the moment the pipeline fires instead
+    #              of only after the build finishes (closes the gate race).
+    #   final   -- assert each image against the Harbor API and post its
+    #              success/failure on the exit handler, on both build outcomes.
+    #
+    # Success is never inferred from kaniko's exit code: the sha-<short> tag
+    # must be present on a Harbor artifact pushed at or after the workflow
+    # started, which defeats a stale tag re-read from an earlier build. Failure
+    # to resolve the image set posts one cicd/docker:unmapped failure rather
+    # than leaving the gate silently open (mirrors the tofu pipeline's
+    # verification precedent). Callers set continueOn.failed so a status-post
+    # hiccup is a visibly red node without retro-redding a successful build.
+    - name: docker-status
+      inputs:
+        parameters:
+          - name: mode
+            value: final
+          - name: dockerfiles
+            value: "[]"
+          - name: git-sha
+          - name: branch
+            value: ""
+          - name: before
+            value: ""
+          - name: after
+            value: ""
+          - name: workflow-start
+            value: ""
+          - name: argo-server-base-url
+            value: https://argo.bhamm-lab.com
+      script:
+        image: python:3.14-alpine
+        command: [python]
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 500m
+            memory: 256Mi
+        env:
+          - name: MODE
+            value: "{{inputs.parameters.mode}}"
+          - name: DOCKERFILES
+            value: "{{inputs.parameters.dockerfiles}}"
+          - name: GIT_SHA
+            value: "{{inputs.parameters.git-sha}}"
+          - name: BRANCH
+            value: "{{inputs.parameters.branch}}"
+          - name: BEFORE
+            value: "{{inputs.parameters.before}}"
+          - name: AFTER
+            value: "{{inputs.parameters.after}}"
+          - name: WORKFLOW_START
+            value: "{{inputs.parameters.workflow-start}}"
+          - name: ARGO_SERVER_BASE_URL
+            value: "{{inputs.parameters.argo-server-base-url}}"
+          - name: WORKFLOW_NAMESPACE
+            value: "{{workflow.namespace}}"
+          - name: WORKFLOW_NAME
+            value: "{{workflow.name}}"
+          # Same Codeberg PAT the pin-bump bot uses; it is proven for
+          # branches/contents/PRs. Posting commit statuses with it is the one
+          # dependency not yet exercised live -- if the first post 403s the
+          # token needs a statuses scope in Vault.
+          - name: CODEBERG_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: argo-external-secret
+                key: renovate-token
+        source: |
+          #!/usr/bin/env python
+          """Post per-image cicd/docker:<image> commit statuses to Codeberg.
+
+          pending mode claims every image the sensor is about to build. final
+          mode (the build workflow's exit handler) asserts each image against
+          Harbor and posts success/failure on the triggering commit. The status
+          context is exactly cicd/docker:<image> in both modes so a pending
+          claim is always resolved, never stranded under a different name.
+          """
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+          from datetime import datetime
+
+          API = 'https://codeberg.org/api/v1/repos/blake-hamm/bhamm-lab'
+          COMPARE = 'https://codeberg.org/api/v1/repos/blake-hamm/bhamm-lab/compare/'
+          HARBOR = 'https://harbor.bhamm-lab.com/api/v2.0/projects/library/repositories/'
+
+          MODE = os.environ.get('MODE', 'final')
+          GIT_SHA = os.environ.get('GIT_SHA', '').strip()
+          BEFORE = os.environ.get('BEFORE', '').strip()
+          AFTER = os.environ.get('AFTER', '').strip() or GIT_SHA
+          ARGO_BASE = os.environ.get('ARGO_SERVER_BASE_URL', 'https://argo.bhamm-lab.com').rstrip('/')
+          WORKFLOW_NAMESPACE = os.environ.get('WORKFLOW_NAMESPACE', 'argo')
+          WORKFLOW_NAME = os.environ.get('WORKFLOW_NAME', '')
+          START = os.environ.get('WORKFLOW_START', '').strip()
+
+
+          def log(msg):
+              print(msg, flush=True)
+
+
+          def api(method, path, payload=None):
+              data = json.dumps(payload).encode() if payload is not None else None
+              req = urllib.request.Request(API + path, data=data, method=method)
+              req.add_header('Authorization', 'token ' + os.environ.get('CODEBERG_TOKEN', ''))
+              req.add_header('Content-Type', 'application/json')
+              try:
+                  with urllib.request.urlopen(req, timeout=60) as resp:
+                      raw = resp.read()
+                      return resp.status, (json.loads(raw) if raw else {})
+              except urllib.error.HTTPError as exc:
+                  return exc.code, (exc.read() or b'{}')
+
+
+          def images_from_dockerfiles(raw):
+              """docker/<dir>/Dockerfile list -> ordered unique <dir> names; None on bad JSON."""
+              try:
+                  dockerfiles = json.loads(raw or '[]')
+              except ValueError:
+                  return None
+              names = []
+              for path in dockerfiles or []:
+                  parts = str(path).split('/')
+                  if len(parts) >= 2 and parts[0] == 'docker' and parts[1] not in names:
+                      names.append(parts[1])
+              return names
+
+
+          def images_from_compare(before, after):
+              """Re-derive the push's changed docker/ images without any workflow global.
+
+              Works when extract-dockerfiles failed and its global output never
+              materialised. A normal push compares before...after (this push's
+              own diff); a ref-creating push has an all-zero before and compares
+              main...after, exactly as extract-dockerfiles does.
+              """
+              if not after or any(c not in '0123456789abcdef' for c in after.lower()):
+                  return None
+              if before and set(before) != {'0'}:
+                  spec = '%s...%s' % (before, after)
+              else:
+                  spec = 'main...%s' % after
+              req = urllib.request.Request(COMPARE + spec)
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      changed = json.load(resp)
+              except Exception as exc:
+                  log('ERROR: compare %s failed: %s' % (spec, exc))
+                  return None
+              if not isinstance(changed, dict) or 'files' not in changed:
+                  log('ERROR: compare %s returned no file list' % spec)
+                  return None
+              names = []
+              for entry in changed.get('files') or []:
+                  if entry.get('status') not in ('added', 'modified'):
+                      continue
+                  parts = str(entry.get('filename', '')).split('/')
+                  if len(parts) >= 2 and parts[0] == 'docker' and parts[1] not in names:
+                      names.append(parts[1])
+              return names
+
+
+          def parse_time(value):
+              if not value:
+                  return None
+              try:
+                  return datetime.fromisoformat(value.replace('Z', '+00:00'))
+              except ValueError:
+                  return None
+
+
+          def harbor_artifact(image, short_tag):
+              """(digest, push_time) for the artifact carrying short_tag, else (None, None)."""
+              url = HARBOR + image + '/artifacts?with_tag=true'
+              try:
+                  with urllib.request.urlopen(url, timeout=30) as resp:
+                      artifacts = json.load(resp)
+              except Exception as exc:
+                  log('WARN: harbor read for %s failed: %s' % (image, exc))
+                  return None, None
+              for art in artifacts or []:
+                  tags = [t.get('name') for t in (art.get('tags') or [])]
+                  if short_tag in tags:
+                      return art.get('digest'), art.get('push_time')
+              return None, None
+
+
+          def post_status(context, state, description):
+              status, body = api('POST', '/statuses/' + GIT_SHA, {
+                  'context': context,
+                  'state': state,
+                  'description': description,
+                  'target_url': '%s/workflows/%s/%s' % (ARGO_BASE, WORKFLOW_NAMESPACE, WORKFLOW_NAME),
+              })
+              if status not in (200, 201):
+                  log('ERROR: POST status %s=%s failed: HTTP %s %s' % (context, state, status, body))
+                  return False
+              log('posted %s=%s (%s)' % (context, state, description))
+              return True
+
+
+          def main():
+              if not GIT_SHA:
+                  sys.exit('ERROR: GIT_SHA is empty')
+              short_tag = 'sha-' + GIT_SHA[:7]
+
+              if MODE == 'pending':
+                  images = images_from_dockerfiles(os.environ.get('DOCKERFILES', '[]'))
+                  if images is None:
+                      sys.exit('ERROR: DOCKERFILES is not JSON')
+                  if not images:
+                      log('no docker images to claim pending')
+                      return 0
+                  ok = True
+                  for image in images:
+                      ok = post_status('cicd/docker:' + image, 'pending', 'building...') and ok
+                  return 0 if ok else 1
+
+              # final: use the exact build list if one was supplied, otherwise
+              # re-derive the push's changed docker/ paths so a failed extract
+              # still produces a verdict instead of an unresolved argument.
+              images = images_from_dockerfiles(os.environ.get('DOCKERFILES', '[]'))
+              if not images:
+                  images = images_from_compare(BEFORE, AFTER)
+              if images is None:
+                  post_status('cicd/docker:unmapped', 'failure',
+                              'could not determine the built images')
+                  return 1
+              if not images:
+                  log('no docker images in this push')
+                  return 0
+
+              start = parse_time(START)
+              ok = True
+              for image in images:
+                  digest, push_time = harbor_artifact(image, short_tag)
+                  pushed = parse_time(push_time)
+                  fresh = digest is not None and (start is None or (pushed is not None and pushed >= start))
+                  if fresh:
+                      digest8 = digest.split(':', 1)[-1][:8]
+                      ok = post_status('cicd/docker:' + image, 'success',
+                                       '%s @ %s' % (short_tag, digest8)) and ok
+                  else:
+                      reason = ('no %s artifact in harbor' % short_tag if digest is None
+                                else 'artifact for %s predates this run' % short_tag)
+                      ok = post_status('cicd/docker:' + image, 'failure', reason) and ok
+              return 0 if ok else 1
+
+
+          if __name__ == '__main__':
+              sys.exit(main())

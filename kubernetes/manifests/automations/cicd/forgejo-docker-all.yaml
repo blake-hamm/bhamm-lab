@@ -104,6 +104,28 @@ spec:
                                 value: "{{inputs.parameters.commits}}"
                               - name: after
                                 value: "{{inputs.parameters.after}}"
+                        # Claim cicd/docker:<image>=pending for every image
+                        # the sensor is about to build, before any kaniko pod
+                        # runs. Without this a docker-touching PR is mergeable
+                        # from push until the build finishes (the tofu gate
+                        # race). continueOn keeps a status-post hiccup from
+                        # ever blocking the build; nothing depends on this
+                        # task, so the build proceeds in parallel.
+                        - name: post-pending
+                          templateRef:
+                            name: docker-status
+                            template: docker-status
+                          depends: extract-dockerfiles
+                          continueOn:
+                            failed: true
+                          arguments:
+                            parameters:
+                              - name: mode
+                                value: pending
+                              - name: dockerfiles
+                                value: "{{tasks.extract-dockerfiles.outputs.result}}"
+                              - name: git-sha
+                                value: "{{inputs.parameters.git-sha}}"
                         - name: clone-repo
                           templateRef:
                             name: clone-repo
@@ -333,6 +355,33 @@ spec:
                                 value: "{{workflow.parameters.branch}}"
                               - name: git-sha
                                 value: "{{workflow.parameters.git-sha}}"
+                      # Branch-agnostic and runs on both outcomes: on success it
+                      # confirms each built image's sha-<short> tag in Harbor,
+                      # on failure it posts the per-image red that gates the
+                      # merge. No `when`, so a failed build still reports.
+                      # continueOn keeps a status-post problem from flipping a
+                      # successful build red -- final-status already said
+                      # "success".
+                      - - name: docker-statuses
+                          continueOn:
+                            failed: true
+                          templateRef:
+                            name: docker-status
+                            template: docker-status
+                          arguments:
+                            parameters:
+                              - name: mode
+                                value: final
+                              - name: git-sha
+                                value: "{{workflow.parameters.git-sha}}"
+                              - name: branch
+                                value: "{{workflow.parameters.branch}}"
+                              - name: before
+                                value: "{{workflow.parameters.before}}"
+                              - name: after
+                                value: "{{workflow.parameters.after}}"
+                              - name: workflow-start
+                                value: "{{workflow.creationTimestamp}}"
           parameters:
             - src:
                 dependencyName: forgejo-push-event

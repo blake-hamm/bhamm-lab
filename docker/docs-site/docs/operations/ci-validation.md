@@ -36,7 +36,8 @@ k8s 1.35).
 the Argo Events sensor `forgejo-docker-changes`
 (`kubernetes/manifests/automations/cicd/forgejo-docker-all.yaml`) turns a
 mirror push into one kaniko build per changed `docker/<dir>` and publishes
-`harbor.bhamm-lab.com/library/<dir>:latest` — the only tag it produces. A
+`harbor.bhamm-lab.com/library/<dir>:{latest,sha-<short>}` — an immutable
+`sha-<7>` tag plus a `:latest` transition alias. A
 push whose diff touches nothing under `docker/` builds nothing.
 
 The push that **creates** a branch is the special case: the mirror's first
@@ -57,6 +58,27 @@ immediate mirror sync, and the mirror also polls every `3h0m0s`
 push — including a brand-new branch — can stay invisible to CI for up to
 three hours, which looks exactly like a broken pipeline until the ref shows
 up on the mirror.
+
+### Docker publish check
+
+Each image the pipeline builds also reports to Codeberg as its own
+`cicd/docker:<image>` commit status on the head commit of the push, so a red
+build gates the merge under the `cicd/**` branch-protection pattern. The
+status is claimed `pending` ("building...") as soon as the sensor has resolved
+the image set and before any kaniko pod runs: a docker-touching PR is
+unmergeable from the moment the pipeline fires, and a run that dies mid-build
+leaves pending (never green) contexts — the same trade the tofu pipeline
+makes. When the build finishes the exit handler asserts each image against the
+Harbor API instead of trusting kaniko's exit code: the `sha-<short>` tag must
+be on an artifact pushed at or after the run started, which rejects a stale
+tag from an earlier build. Every image then posts its own `success`
+(`sha-<short> @ <digest>`) or `failure`, so a multi-image push gets one verdict
+per image and one broken Dockerfile does not hide the images that did build.
+The status `Details` link opens the Argo workflow run; successful runs expire
+after one hour and failed runs after a day, so old links rot. If the image set
+cannot be resolved at all, a single `cicd/docker:unmapped` failure is posted
+rather than leaving the gate silently open. Non-docker pushes are unaffected —
+they build nothing and post no docker context.
 
 ## Vault credentials
 
@@ -172,7 +194,7 @@ push whose diff touches nothing under `tofu/` — exactly one
 A SHA that touches tofu posts only its per-stack verdicts, never the
 no-changes context. The no-changes post exists because Forgejo's branch
 protection treats a required glob that matches zero statuses as pending
-forever: `cicd/tofu:**` must find a match on every SHA for automerge and
+forever: `cicd/**` must find a match on every SHA for automerge and
 non-admin merges to ever proceed. Statuses are quiet by design: a stack
 posts only when the change actually touched it — `plan ok` (plan-only or
 no changes), `plan ok; applied` (apply ran), or a failure description.
@@ -183,7 +205,7 @@ Untouched stacks post nothing, and there is no
 claims `pending` ("plan in progress") for every context it will
 finalize, before any plan work starts — so a run killed mid-pipeline
 leaves pending (never green) contexts. Branch protection requires the
-patterns `ci/validate` and `cicd/tofu:**`.
+patterns `ci/validate` and `cicd/**`.
 
 `renovate.json` keys its terraform-manager automerge policy on those
 required contexts (automerge fires only when every matched required
