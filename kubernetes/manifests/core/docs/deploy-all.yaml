@@ -26,7 +26,7 @@ spec:
     spec:
       containers:
         - name: docs-server
-          image: harbor.bhamm-lab.com/library/docs-site:sha-6e86e6b
+          image: harbor.bhamm-lab.com/library/docs-site:sha-1f78f5d
           ports:
             - containerPort: 80
           resources:
