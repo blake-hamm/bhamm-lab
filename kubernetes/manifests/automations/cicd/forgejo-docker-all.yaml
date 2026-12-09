@@ -108,16 +108,18 @@ spec:
                         # the sensor is about to build, before any kaniko pod
                         # runs. Without this a docker-touching PR is mergeable
                         # from push until the build finishes (the tofu gate
-                        # race). continueOn keeps a status-post hiccup from
-                        # ever blocking the build; nothing depends on this
+                        # race). No continueOn here: Argo forbids it on DAG
+                        # tasks ("cannot use 'continueOn' when using
+                        # 'depends'") and it rejected every sensor submit.
+                        # The template's pending mode is structurally
+                        # exit-0 instead, so a status-post hiccup still
+                        # cannot fail the workflow; nothing depends on this
                         # task, so the build proceeds in parallel.
                         - name: post-pending
                           templateRef:
                             name: docker-status
                             template: docker-status
                           depends: extract-dockerfiles
-                          continueOn:
-                            failed: true
                           arguments:
                             parameters:
                               - name: mode

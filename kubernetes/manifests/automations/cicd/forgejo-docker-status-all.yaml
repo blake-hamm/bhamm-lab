@@ -24,8 +24,11 @@ spec:
     # started, which defeats a stale tag re-read from an earlier build. Failure
     # to resolve the image set posts one cicd/docker:unmapped failure rather
     # than leaving the gate silently open (mirrors the tofu pipeline's
-    # verification precedent). Callers set continueOn.failed so a status-post
-    # hiccup is a visibly red node without retro-redding a successful build.
+    # verification precedent). The exit handler's steps set continueOn.failed
+    # so a final-mode status-post hiccup is a visibly red node without
+    # retro-redding a successful build. Pending mode has no such escape hatch:
+    # it runs as a DAG task, where continueOn is illegal, so pending mode is
+    # structurally exit-0 -- it swallows and logs every error.
     - name: docker-status
       inputs:
         parameters:
@@ -219,22 +222,41 @@ spec:
               return True
 
 
+          def claim_pending():
+              """Best-effort pending claims. Never raises, never exits non-zero.
+
+              This template's pending mode runs as a DAG task in the build
+              workflow, where Argo rejects continueOn ("templates.main cannot
+              use 'continueOn' when using 'depends'"). A failure here must
+              therefore never fail the workflow: every error is logged and
+              swallowed, and the exit handler's final mode stays the
+              per-image source of truth.
+              """
+              try:
+                  images = images_from_dockerfiles(os.environ.get('DOCKERFILES', '[]'))
+                  if images is None:
+                      log('ERROR: DOCKERFILES is not JSON; no pending claims posted')
+                      return
+                  if not images:
+                      log('no docker images to claim pending')
+                      return
+                  for image in images:
+                      try:
+                          post_status('cicd/docker:' + image, 'pending', 'building...')
+                      except Exception as exc:
+                          log('ERROR: pending claim for %s failed: %s' % (image, exc))
+              except Exception as exc:
+                  log('ERROR: pending mode failed (ignored): %s' % exc)
+
+
           def main():
+              if MODE == 'pending':
+                  claim_pending()
+                  return 0
+
               if not GIT_SHA:
                   sys.exit('ERROR: GIT_SHA is empty')
               short_tag = 'sha-' + GIT_SHA[:7]
-
-              if MODE == 'pending':
-                  images = images_from_dockerfiles(os.environ.get('DOCKERFILES', '[]'))
-                  if images is None:
-                      sys.exit('ERROR: DOCKERFILES is not JSON')
-                  if not images:
-                      log('no docker images to claim pending')
-                      return 0
-                  ok = True
-                  for image in images:
-                      ok = post_status('cicd/docker:' + image, 'pending', 'building...') and ok
-                  return 0 if ok else 1
 
               # final: use the exact build list if one was supplied, otherwise
               # re-derive the push's changed docker/ paths so a failed extract
@@ -268,4 +290,13 @@ spec:
 
 
           if __name__ == '__main__':
+              if MODE == 'pending':
+                  # Structural exit 0. The pending template is a DAG task
+                  # (continueOn is illegal there), so nothing here may fail
+                  # the workflow -- not even a raise outside main().
+                  try:
+                      main()
+                  except BaseException as exc:
+                      log('ERROR: pending mode aborted (ignored): %r' % (exc,))
+                  sys.exit(0)
               sys.exit(main())
