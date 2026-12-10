@@ -96,3 +96,64 @@ workspace show` before anything else. `test` may be onboarded later by
 extending the per-stack workspace pin in the workflow.
 
 State may contain secrets — treat local sidecars and S3 objects with care.
+
+## ArgoCD root Applications (`tofu/kubernetes`)
+
+The cluster's root Applications are tofu-owned (`argocd.tf`, one
+`kubectl_manifest` per root), one independent root per layer — there is no
+wave-nested tree any more:
+
+| Workspace | Roots |
+|-----------|-------|
+| `prod` | `prod-base`, `prod-core`, `prod-apps` |
+| `test` | `test-base`, `test-core` (apps is prod-only) |
+
+Each root carries the same sync retry block (limit 10, exponential backoff,
+`refresh: true`) and `PruneLast=true`. Layer ordering is not expressed in
+waves: every downstream root carries a PreSync health-gate Job in its own
+manifests (`kubernetes/manifests/core/health-gate-{prod,test}.yaml`,
+`apps/health-gate-prod.yaml`) that polls the upstream root and fails the sync
+while it is not `Healthy`/`Synced`.
+
+### Revision pins: state only, never git
+
+A root's `targetRevision` comes from a variable — `base_branch_name`,
+`core_branch_name`, `apps_branch_name`, all defaulting to `main`. Pointing a
+layer at a branch is a state-side act:
+
+```bash
+tofu -chdir=tofu/kubernetes workspace select <env>
+tofu -chdir=tofu/kubernetes apply -var 'environment=<env>' -var 'core_branch_name=<branch>'
+# back to normal:
+tofu -chdir=tofu/kubernetes apply -var 'environment=<env>'
+```
+
+Never commit a temporary revision to an Application manifest under
+`kubernetes/manifests/` — a branch name in git becomes a dangling pin the
+moment that branch is deleted, and the leaf Application keeps reporting
+Synced while it diverges. The `targetRevision` values in the leaf
+app-of-apps manifests stay `main` permanently.
+
+**Never `tofu apply` this stack while a live pin exists.** `kubectl_manifest`
+stores the whole `yaml_body` in state, so an apply with default variables
+silently reverts the cluster to `main`: un-pin (apply with defaults)
+deliberately, or not at all.
+
+### Pruning
+
+- Resources that must never be pruned by a sync carry
+  `argocd.argoproj.io/sync-options: Prune=false`: every PVC (the common
+  chart's `pvc.yaml` template and the hand-written `vault-file` claim), every
+  CNPG `Cluster` (it owns its PVCs), and the Vault CR. Losing them means
+  losing data, not just a workload.
+- `PruneLast=true` on the roots: prunes happen after the sync's other
+  resources are healthy, so a removed app does not take the namespace's
+  dependencies down first.
+- These options stop *Argo pruning on git removal* only. The kill switch
+  deletes PVCs/workloads directly with kubectl and is unaffected.
+
+### Rollback
+
+`tofu destroy -target=kubectl_manifest.root["<layer>"]` (or revert the MR and
+apply). **Never a whole-stack `tofu destroy`** — it takes the ArgoCD helm
+release with it.

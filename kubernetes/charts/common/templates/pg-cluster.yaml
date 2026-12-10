@@ -5,7 +5,9 @@ metadata:
   name: {{ .Values.name }}-postgresql
   namespace: {{ .Values.name }}
   annotations:
-    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    # A CNPG Cluster owns its PVCs; pruning it deletes the database. Only a
+    # deliberate delete (kill switch / kubectl) may remove it.
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true,Prune=false
     argocd.argoproj.io/sync-wave: "17"
     cnpg.io/skipEmptyWalArchiveCheck: "enabled"
 spec:

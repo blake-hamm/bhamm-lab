@@ -5,6 +5,9 @@ metadata:
   namespace: vault
   annotations:
     argocd.argoproj.io/sync-wave: "2"
+    # Vault's storage: never pruned by a sync. Direct deletion (kill switch)
+    # bypasses sync options and is unaffected.
+    argocd.argoproj.io/sync-options: Prune=false
 spec:
   accessModes:
     - ReadWriteOnce
@@ -20,7 +23,8 @@ metadata:
   labels:
     app.kubernetes.io/name: vault
   annotations:
-    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    # Holds Vault state + unseal config: prune would take secrets with it.
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true,Prune=false
     argocd.argoproj.io/sync-wave: "2"
 spec:
   size: 1

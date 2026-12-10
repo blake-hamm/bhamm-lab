@@ -8,6 +8,10 @@ metadata:
   namespace: {{ $.Values.name }}
   annotations:
     argocd.argoproj.io/sync-wave: "1"
+    # Argo never prunes a PVC: removing the manifest (or dropping a values
+    # block) must not take the volume with it. Direct deletion (kill switch)
+    # bypasses sync options entirely and is unaffected.
+    argocd.argoproj.io/sync-options: Prune=false
     {{- if $.Values.k8up.backup.enabled }}
     k8up.io/backup: "true"
     {{- end }}
