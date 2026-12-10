@@ -247,6 +247,24 @@ jobs:
             echo "INSPECT $ref"
             digest "$ref" || exit 1
           done < /tmp/refs
+  renovate-config:
+    # Renovate v43 aborts the ENTIRE repo run on a single invalid option name,
+    # nightly, with the only evidence buried in the run log (that is how the
+    # lane died once before). This is the cheap pre-merge catch for that class.
+    # Deliberately NOT in the report job's `needs`: it is a signal, not a
+    # required context, so an npm/validator outage can never wedge a PR.
+    runs-on: docker
+    container: docker.io/node:24-alpine
+    steps:
+      - name: Checkout (Forgejo archive endpoint; no external actions by design)
+        run: |
+          apk add --no-cache curl
+          curl -fsSL -o /tmp/repo.tar.gz "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/archive/$GITHUB_SHA.tar.gz"
+          mkdir -p "$GITHUB_WORKSPACE"
+          tar xzf /tmp/repo.tar.gz -C "$GITHUB_WORKSPACE" --strip-components=1
+      - name: renovate-config-validator --strict
+        # renovate@43 = the renovate/renovate:43 family the CronWorkflow runs
+        run: npx --yes --package renovate@43 -- renovate-config-validator --strict renovate.json
   report:
     # pull_request never fires on the mirror, so the result is pushed back
     # over the Codeberg API (source repo: codeberg.org/blake-hamm/bhamm-lab)

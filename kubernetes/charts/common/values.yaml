@@ -83,7 +83,11 @@ s3:
 dragonfly:
   enabled: false
   replicas: 1
-  image: "dragonflydb/dragonfly:v1.27.1"
+  # Pinned to the image dragonfly-operator v1.6.1 already resolves by default
+  # (resources.DragonflyImage + Version in that tag), so making the pin
+  # explicit in the Dragonfly CR changes nothing the pods run. Renovate's
+  # helm-values manager owns this line from here.
+  image: "docker.dragonflydb.io/dragonflydb/dragonfly:v1.39.0"
   args: []
   resources:
     requests:

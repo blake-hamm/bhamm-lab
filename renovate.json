@@ -16,6 +16,13 @@
   "schedule": ["every weekday before 6am"],
   "fetchChangeLogs": "off",
 
+  "argocd": {
+    "managerFilePatterns": ["/^kubernetes\\/manifests\\/.+\\.ya?ml$/"]
+  },
+  "kubernetes": {
+    "managerFilePatterns": ["/^kubernetes\\/manifests\\/.+\\.ya?ml$/"]
+  },
+
   "packageRules": [
     {
       "description": "Group pre-commit hook updates together",
@@ -93,7 +100,7 @@
       "description": "Disable noisy or unnecessary managers",
       "enabled": false,
       "matchManagers": ["npm"],
-      "matchPaths": ["docker/site/**"]
+      "matchFileNames": ["docker/site/**"]
     },
     {
       "description": "pre-commit hook bumps automerge once validate CI is green (non-0.x)",
@@ -178,6 +185,64 @@
       "matchManagers": ["terraform", "terraform-version", "terraform-requiredVersion", "terraform-lockfile"],
       "matchFileNames": ["tofu/proxmox/talos/**"],
       "labels": ["dependencies", "risk-high"],
+      "automerge": false,
+      "platformAutomerge": false
+    },
+    {
+      "description": "k8s manifests: argocd git-tags lookups are dead weight (every Application targets main; the two real tag pins are not semver, so they never move) — stop paying for them nightly",
+      "matchManagers": ["argocd"],
+      "matchDatasources": ["git-tags"],
+      "enabled": false
+    },
+    {
+      "description": "helm chart bumps soak 3 days before a PR opens. helm datasource only: docker and other datasources carry tags without release timestamps, which minimumReleaseAge silently suppresses",
+      "matchDatasources": ["helm"],
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "k8s manifests: app-tier image patch bumps automerge once validate CI is green (non-0.x)",
+      "matchManagers": ["argocd", "kubernetes"],
+      "matchFileNames": ["kubernetes/manifests/apps/**"],
+      "matchUpdateTypes": ["patch"],
+      "matchCurrentVersion": "!/^0/",
+      "labels": ["dependencies", "risk-low"],
+      "automerge": true,
+      "platformAutomerge": true,
+      "automergeType": "pr",
+      "automergeStrategy": "squash"
+    },
+    {
+      "description": "k8s manifests: non-critical base/core image patch bumps automerge once validate CI is green (non-0.x); the cluster-core holds below override this",
+      "matchManagers": ["argocd", "kubernetes"],
+      "matchFileNames": ["kubernetes/manifests/base/**", "kubernetes/manifests/core/**"],
+      "matchUpdateTypes": ["patch"],
+      "matchCurrentVersion": "!/^0/",
+      "labels": ["dependencies", "risk-low"],
+      "automerge": true,
+      "platformAutomerge": true,
+      "automergeType": "pr",
+      "automergeStrategy": "squash"
+    },
+    {
+      "description": "renovate's own image never automerges: if that bump is bad, nobody is left to notice the lane died",
+      "matchFileNames": ["kubernetes/manifests/automations/**"],
+      "addLabels": ["risk-med"],
+      "automerge": false,
+      "platformAutomerge": false
+    },
+    {
+      "description": "k8s cluster-core (D2 hold list: cilium, ceph, traefik, cert-manager, vault, argocd, cloudnative-pg) never automerges, whatever the update type. Must stay AFTER the automerge rules above — later rules win",
+      "matchManagers": ["argocd", "kubernetes"],
+      "matchFileNames": [
+        "kubernetes/manifests/base/cilium/**",
+        "kubernetes/manifests/base/ceph/**",
+        "kubernetes/manifests/base/traefik/**",
+        "kubernetes/manifests/base/cert-manager/**",
+        "kubernetes/manifests/base/vault/**",
+        "kubernetes/manifests/base/argocd/**",
+        "kubernetes/manifests/base/cloudnative-pg/**"
+      ],
+      "addLabels": ["risk-high"],
       "automerge": false,
       "platformAutomerge": false
     }
