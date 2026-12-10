@@ -1,0 +1,123 @@
+# PreSync gate for the prod-core root: this layer does not sync until the
+# prod-base root reports Healthy + Synced.
+#
+# The roots are decoupled (no sync-wave nesting), so nothing else orders them
+# any more. During a fresh bootstrap base is still converging cilium/ceph/vault
+# when core would otherwise apply on top of it — this hook is the replacement
+# for that ordering, and it fails the sync loudly instead of racing.
+#
+# Polling reads the Application CR directly with the pod's own service account
+# (get/list on applications in ns argocd only); no Argo API token is stored in
+# git. Budget: 40 attempts x 15s = 600s, well under the controller's 900s sync
+# timeout, with activeDeadlineSeconds as the backstop.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: core-health-gate
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-2"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: core-health-gate
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-2"
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources: ["applications"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: core-health-gate
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-2"
+roleRef:
+  kind: Role
+  name: core-health-gate
+  apiGroup: rbac.authorization.k8s.io
+subjects:
+  - kind: ServiceAccount
+    name: core-health-gate
+    namespace: argocd
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: core-health-gate
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 780
+  template:
+    spec:
+      serviceAccountName: core-health-gate
+      restartPolicy: Never
+      containers:
+        - name: gate
+          image: alpine/kubectl:1.36.2
+          command:
+            - /bin/sh
+            - -c
+          args:
+            - |
+              set -u
+              upstream="prod-base"
+              max_attempts=40
+              interval=15
+              attempt=1
+              health=""
+              sync=""
+              while [ "$attempt" -le "$max_attempts" ]; do
+                out=$(kubectl get application "$upstream" -n argocd \
+                  -o jsonpath='{.status.health.status} {.status.sync.status}' 2>&1)
+                rc=$?
+                if [ "$rc" -eq 0 ]; then
+                  health=${out%% *}
+                  sync=${out##* }
+                  if [ "$health" = "Healthy" ] && [ "$sync" = "Synced" ]; then
+                    echo "✅ $upstream is Healthy/Synced (attempt $attempt/$max_attempts)"
+                    exit 0
+                  fi
+                  case "$health" in
+                    Degraded | Missing)
+                      echo "❌ $upstream is $health (sync=$sync) — refusing to sync this layer"
+                      exit 1
+                      ;;
+                  esac
+                else
+                  case "$out" in
+                    *"another operation is in progress"*)
+                      # someone else is driving the upstream root right now: wait, do not fail
+                      echo "… $upstream is busy with another operation — waiting"
+                      ;;
+                    *NotFound*)
+                      echo "❌ Application $upstream not found in ns argocd"
+                      exit 1
+                      ;;
+                    *)
+                      echo "… kubectl error, will retry: $out"
+                      ;;
+                  esac
+                fi
+                echo "attempt $attempt/$max_attempts: $upstream health=${health:-unknown} sync=${sync:-unknown}"
+                sleep "$interval"
+                attempt=$((attempt + 1))
+              done
+              echo "❌ timed out waiting for $upstream to be Healthy/Synced"
+              exit 1
