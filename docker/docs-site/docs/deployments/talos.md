@@ -16,12 +16,15 @@ tofu -chdir=tofu/proxmox/talos plan -var-file=test.tfvars
 tofu -chdir=tofu/proxmox/talos apply -var-file=test.tfvars
 
 # Then deploy the minimum required for kubernetes
+# each layer is its own root app (prod: -base/-core/-apps, test: -base/-core);
+# point only the layer you are validating at a branch, e.g.
+#   -var 'core_branch_name=feature/refactor-cluster'
 export KUBECONFIG=../../tofu/proxmox/talos/result/kube-config-test.yaml
 export KUBE_CONFIG_PATH=../../tofu/proxmox/talos/result/kube-config-test.yaml
 tofu -chdir=tofu/kubernetes init
 tofu -chdir=tofu/kubernetes workspace select -or-create=true test
-tofu -chdir=tofu/kubernetes plan -var 'environment=test' -var 'branch_name=feature/refactor-cluster'
-tofu -chdir=tofu/kubernetes apply -var 'environment=test' -var 'branch_name=feature/refactor-cluster'
+tofu -chdir=tofu/kubernetes plan -var 'environment=test'
+tofu -chdir=tofu/kubernetes apply -var 'environment=test'
 
 # To destroy
 export KUBECONFIG=./tofu/proxmox/talos/result/kube-config-test.yaml
