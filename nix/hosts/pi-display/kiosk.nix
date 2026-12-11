@@ -119,7 +119,7 @@ in
     labwc
     # KMS-level pixel push for the DSI card (compositors cannot target rp1
     # with nixpkgs Mesa; modetest is the only way to exercise the pipe)
-    (pkgs.libdrm.tests)
+    pkgs.libdrm
     libinput
     # The panel's DSI output reports connected while dead; wlr-randr lets the
     # session be steered to a working output from ssh.
