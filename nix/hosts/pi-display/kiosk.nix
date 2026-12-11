@@ -7,7 +7,12 @@ let
   kioskUser = "kiosk";
 
   # labwc execs ~/.config/labwc/autostart after it has read its configuration.
+  # The activation script leaves ~/.config root-owned and Brave resolves both
+  # DIR_USER_DATA and its crash database from the default config dir, so point
+  # XDG_CONFIG_HOME at a writable one (an explicit data dir is not enough).
   autostart = pkgs.writeShellScript "labwc-autostart" ''
+    export HOME="/home/${kioskUser}"
+    export XDG_CONFIG_HOME="/var/lib/brave-kiosk"
     exec ${pkgs.brave}/bin/brave \
       --kiosk ${displayUrl} \
       --no-first-run \
@@ -58,9 +63,18 @@ in
   };
 
   system.activationScripts.piDisplayKioskAutostart = ''
-    install -d -m 0755 -o ${kioskUser} -g users /home/${kioskUser}/.config/labwc
     install -m 0755 -o ${kioskUser} -g users ${autostart} /home/${kioskUser}/.config/labwc/autostart
   '';
+
+  # tmpfiles' `d` adjusts mode/ownership of dirs that already exist, which
+  # repairs the root-owned ~/.config on the next apply; a plain `install` with
+  # -d never does (coreutils gives parents of -d the default attributes).
+  systemd.tmpfiles.rules = [
+    "d /home/${kioskUser} 0755 ${kioskUser} users -"
+    "d /home/${kioskUser}/.config 0755 ${kioskUser} users -"
+    "d /home/${kioskUser}/.config/labwc 0755 ${kioskUser} users -"
+    "d /var/lib/brave-kiosk 0700 ${kioskUser} users -"
+  ];
 
   # Managed policy: Brave reads every JSON file under this directory.
   environment.etc."brave/policies/managed/kiosk.json".source = ./policies.json;
@@ -78,6 +92,9 @@ in
     kioskKeyboard
     labwc
     libinput
+    # The panel's DSI output reports connected while dead; wlr-randr lets the
+    # session be steered to a working output from ssh.
+    wlr-randr
     wvkbd
   ];
 }

@@ -3,7 +3,7 @@
 # profiles/sbc.nix sets cfg.networking.backend to "networkd" and the network
 # module emits no DHCP client for an interface it was never told about, so both
 # NICs are declared here. end0 stays on DHCP permanently: it is the recovery
-# path (and colmena's deploy target) and sits on a different subnet than wld0,
+# path and sits on a different subnet than wld0,
 # so there is no same-subnet ARP flux between them.
 { config, lib, ... }:
 
