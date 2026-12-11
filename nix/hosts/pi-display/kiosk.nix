@@ -23,13 +23,25 @@ let
       --ozone-platform=wayland
   '';
 
-  # The DSI panel's card reports its connector connected while the panel
-  # is dark, and wlroots gives it layout origin, so every kiosk window
-  # mapped onto the invisible panel at session start. Pin the compositor
-  # to the vc4/HDMI card until the panel fault is fixed; REMOVE this pin
-  # when the DSI panel works again.
+  # The DSI panel's card reports its connector connected while the panel is
+  # dark, and wlroots gives it layout origin, so every kiosk window mapped onto
+  # the invisible panel at session start. DRM card numbering is not stable
+  # across boots on this Pi (one cold boot put drm-rp1-dsi on card0 and vc4 on
+  # card1, so pinning an index sent every window to the dead panel and froze
+  # HDMI at the last console frame). Resolve the vc4/HDMI card by its driver at
+  # session start instead. REMOVE this whole wrapper when the DSI panel is
+  # fixed.
   labwcSession = pkgs.writeShellScript "labwc-hdmi-only" ''
-    export WLR_DRM_DEVICES="/dev/dri/card0"
+    vc4Card=""
+    for d in /dev/dri/card[0-9]*; do
+      driver=$(basename "$(readlink -f "/sys/class/drm/$(basename "$d")/device/driver")")
+      if [ "$driver" = "vc4-drm" ]; then
+        vc4Card="$d"
+        break
+      fi
+    done
+    # last-known vc4 index as a fallback so greetd still starts a session
+    export WLR_DRM_DEVICES="''${vc4Card:-/dev/dri/card1}"
     exec ${pkgs.labwc}/bin/labwc
   '';
 
