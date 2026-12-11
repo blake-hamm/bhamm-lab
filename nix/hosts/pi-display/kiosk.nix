@@ -111,8 +111,15 @@ in
 
   environment.systemPackages = with pkgs; [
     brave
+    # decompile /boot/firmware/overlays/*.dtbo when the overlay ABI is in doubt
+    pkgs.dtc
+    # i2cdetect: probe the panel power MCU (0x45) and goodix touch (0x5d)
+    pkgs.i2c-tools
     kioskKeyboard
     labwc
+    # KMS-level pixel push for the DSI card (compositors cannot target rp1
+    # with nixpkgs Mesa; modetest is the only way to exercise the pipe)
+    (pkgs.libdrm.tests)
     libinput
     # The panel's DSI output reports connected while dead; wlr-randr lets the
     # session be steered to a working output from ssh.
