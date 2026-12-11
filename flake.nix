@@ -66,7 +66,7 @@
 
     # raspberry-pi-5 bench: ships its own pinned nixpkgs and vendor kernel, so
     # no nixpkgs follows here on purpose.
-    nixos-raspberrypi.url = "github:nvmd/nixos-raspberrypi/main";
+    nixos-raspberrypi.url = "github:nvmd/nixos-raspberrypi/v1.20261209.0";
 
     nvf = {
       url = "github:notashelf/nvf";
