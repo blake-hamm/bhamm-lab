@@ -23,6 +23,16 @@ let
       --ozone-platform=wayland
   '';
 
+  # The DSI panel's card reports its connector connected while the panel
+  # is dark, and wlroots gives it layout origin, so every kiosk window
+  # mapped onto the invisible panel at session start. Pin the compositor
+  # to the vc4/HDMI card until the panel fault is fixed; REMOVE this pin
+  # when the DSI panel works again.
+  labwcSession = pkgs.writeShellScript "labwc-hdmi-only" ''
+    export WLR_DRM_DEVICES="/dev/dri/card0"
+    exec ${pkgs.labwc}/bin/labwc
+  '';
+
   # On-screen keyboard on demand: wvkbd is installed but never started
   # automatically, so it cannot cover the test page.
   kioskKeyboard = pkgs.writeShellScriptBin "kiosk-keyboard" ''
@@ -46,11 +56,11 @@ in
     enable = true;
     settings = {
       default_session = {
-        command = "${pkgs.labwc}/bin/labwc";
+        command = labwcSession;
         user = kioskUser;
       };
       initial_session = {
-        command = "${pkgs.labwc}/bin/labwc";
+        command = labwcSession;
         user = kioskUser;
       };
     };
