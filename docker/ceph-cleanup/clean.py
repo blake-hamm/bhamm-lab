@@ -32,8 +32,8 @@ logger = logging.getLogger(__name__)
 
 # Configuration
 CEPH_POOL = "osd"
-CEPH_CONF = "./result/ceph.conf"
-CEPH_KEYRING="./result/ceph.client.k8s-cleaner.keyring"
+CEPH_CONF = os.environ.get("CEPH_CONF", "./result/ceph.conf")
+CEPH_KEYRING = os.environ.get("CEPH_KEYRING", "./result/ceph.client.k8s-cleaner.keyring")
 CEPH_USER="k8s-cleaner"
 GRACE_PERIOD_DAYS = 7
 DRY_RUN = True
@@ -207,6 +207,18 @@ def purge_from_trash(trash_id: str) -> bool:
 def main(rbd_pool: str, cephfs_pool: str):
     """Main function to manage Ceph resources for both RBD and CephFS."""
     logger.info("=== Ceph Maintenance Script Started ===")
+
+    # Fail loudly and early when the runtime credential mount is missing.
+    missing = [p for p in (CEPH_CONF, CEPH_KEYRING) if not os.path.isfile(p)]
+    if missing:
+        for path in missing:
+            logger.error(f"Missing Ceph credential file: {path}")
+        logger.error(
+            "Mount ceph.conf and the client keyring into the container "
+            "(e.g. -v ./result:/app/result:ro) and set CEPH_CONF/CEPH_KEYRING if "
+            "they live elsewhere."
+        )
+        sys.exit(1)
 
     # Get initial pool usage
     usage_before = get_pool_usage()

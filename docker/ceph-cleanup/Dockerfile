@@ -35,7 +35,12 @@ WORKDIR /app
 # Copy only what's needed
 COPY --from=builder /app/.venv /app/.venv
 COPY clean.py .
-COPY result/ ./result/
+
+# Ceph credentials (ceph.conf + client keyring) are mounted at runtime, never
+# baked into the image: they are generated on the cluster and stay untracked.
+# Creating the mount point keeps the image buildable from a fresh clone, where
+# no dev-machine ./result exists.
+RUN mkdir -p /app/result
 
 # Configure environment
 ENV PATH="/app/.venv/bin:$PATH"

@@ -1,0 +1,8 @@
+# Local build/runtime state that must never reach the build context.
+# `result/` holds Ceph credentials generated on the cluster; it is mounted at
+# runtime, never copied into the image.
+result/
+.venv/
+__pycache__/
+*.pyc
+*.log
