@@ -552,7 +552,8 @@ spec:
             # the server defaults cannot stop a client overriding them, so a
             # temperature-0 consumer must not route here.
             #
-            # Sessions: 2 x 1M native context. gufo reserves session capacity at
+            # Sessions: 4 x 256K context (parallel slots over max context;
+            # admission budget unchanged — 4 x 256K == the old 2 x 1M). gufo reserves session capacity at
             # admission and fails safely at boot if it does not fit; the documented
             # fallback is --context 524288. Cgroup limit stays at/above the node's
             # 124 GiB GTT cap (a lower limit OOM-kills before the cap binds).
@@ -595,9 +596,9 @@ spec:
               - --dflash-model
               - /models/cache/qwen4-35b-a3b/DFlash2/Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf
               - --sessions
-              - "2"
+              - "4"
               - --context
-              - "1048576"
+              - "262144"
               - --temperature
               - "1.0"
               - --top-p
