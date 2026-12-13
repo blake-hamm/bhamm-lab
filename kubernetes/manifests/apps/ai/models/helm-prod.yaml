@@ -532,72 +532,154 @@ spec:
                 amd.com/gpu: 1
                 cpu: "4"
                 memory: "110Gi"
-          - name: qwen-36-a3b
-            description: High quality MoE model for general chat
-            enabled: false
+          - name: qwen4-35b-a3b
+            # Qwen4 35B-A3B (35B MoE, ~3.8B active, 1M native context) via gufo
+            # on the nose node. Same-class successor to the previous llama.cpp
+            # entry it replaces (#500). gufo runs the Unsloth UD quants natively
+            # (UD-Q8_K_XL: 2 shards, ~58.3 GiB) with the official DFlash2
+            # drafter from gufo-org.
+            #
+            # Image: ghcr.io/gufo-org/toolboxes/gufo-runtime:0.42.0 (upstream
+            # release v0.42.0; the image tags carry no "v" prefix). Resolved
+            # digest sha256:da68a18fa6e9253d8ca1f1543c1a64fbcb3163004b234aff6e08d902399368cc,
+            # OCI label org.opencontainers.image.version=0.42.0 and
+            # org.gufo.engine.revision=4c07096a292d2ae55860fab8996bac94c3f8f513.
+            # Fallback if DFlash2 misbehaves in soak: repin tag to 0.41.0
+            # (digest sha256:d7dd91fb093320dd655deaf8bf8a6c58ae38e383aaf5272c774ccf6a6a0a15c3).
+            #
+            # Sampling: model-card thinking-mode defaults (temp 1.0 / top_p 0.95 /
+            # top_k 20). Never greedy/temperature-0 on this model (thinking loops);
+            # the server defaults cannot stop a client overriding them, so a
+            # temperature-0 consumer must not route here.
+            #
+            # Sessions: 2 x 1M native context. gufo reserves session capacity at
+            # admission and fails safely at boot if it does not fit; the documented
+            # fallback is --context 524288. Cgroup limit stays at/above the node's
+            # 124 GiB GTT cap (a lower limit OOM-kills before the cap binds).
+            #
+            # Vision intentionally OFF (no mmproj) for this pod.
+            #
+            # Rollout: on any revision change, delete /models/cache/qwen4-35b-a3b
+            # on nose first — hf download is file-idempotent but happily serves a
+            # stale checkpoint left by a previous revision.
+            #
+            # Scale-to-zero: gufo exports llama.cpp-compatible /metrics names, so
+            # the trigger follows the qwen-38-flash precedent (generated-token rate).
+            description: Qwen4 35B-A3B MoE via gufo (DFlash2) on Strix Halo (nose)
+            enabled: true
+            hostIPC: true
             pvc:
-              storage: "40Gi"
+              storage: "150Gi"
             image:
-              tag: rocm-10.0_20260925T042242
+              repository: ghcr.io/gufo-org/toolboxes/gufo-runtime
+              tag: 0.42.0
+            nodeSelector:
+              kubernetes.io/hostname: prod-talos-worker-nose
+            # ROCm GPU memory mapping locks (mlock) host memory. The K8s
+            # container-level equivalent of --ulimit memlock=-1 is CAP_IPC_LOCK.
+            securityContext:
+              capabilities:
+                add:
+                  - IPC_LOCK
+            command:
+              - /bin/gufo
             args:
-              - llama-server
-              - -hf
-              - unsloth/Qwen3.6-35B-A3B-MTP-GGUF:UD-Q8_K_XL
-              - --host
-              - 0.0.0.0
-              - --metrics
-              - --no-webui
-              - --jinja
-              - --timeout
-              - "1800"
-              - -v
-              - --no-warmup
-              - -ngl
-              - "999"
-              - -fa
-              - "on"
-              - --spec-type
-              - draft-mtp
-              - --spec-draft-n-max
+              - serve
+              - llm
+              - --model
+              - /models/cache/qwen4-35b-a3b/UD-Q8_K_XL/Qwen4-35B-A3B-UD-Q8_K_XL-00001-of-00002.gguf
+              - --served-model-name
+              - qwen4-35b-a3b
+              - --speculative
+              - dflash2
+              - --dflash-model
+              - /models/cache/qwen4-35b-a3b/DFlash2/Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf
+              - --sessions
               - "2"
-              - --load-mode
-              - dio
-              - -ctk
-              - q8_0
-              - -ctv
-              - q8_0
-              - -c
+              - --context
               - "1048576"
-              - --parallel
-              - "4"
-              - --cont-batching
-              - --reasoning-budget
-              - "2048"
-              - --reasoning-budget-message
-              - "Due to time constraints, I need to give my answer now."
-              - --chat-template-kwargs
-              - '{"preserve_thinking":true}'
-              - --temp
-              - "0.8"
-              - --min-p
-              - "0.00"
+              - --temperature
+              - "1.0"
               - --top-p
               - "0.95"
               - --top-k
               - "20"
-              - --presence-penalty
-              - "1.5"
+              - --cache-disk
+              - /models/cache/gufo-disk-cache
+              # KV snapshots for long prompts are multi-GiB; the default staging
+              # buffer silently skips them (qwen-38-flash precedent).
+              - --cache-disk-staging-bytes
+              - "4294967296"
+              # Disk cache capacity (default 8 GiB churns); 20 GiB fits alongside
+              # the ~58 GiB of model files on the 2TB local-path volume on nose.
+              - --cache-disk-bytes
+              - "21474836480"
+              - --host
+              - 0.0.0.0
+              - --port
+              - "8080"
+            initContainers:
+              - name: setup
+                # python:3.12-slim (Debian) ships a proper CA store, so TLS
+                # verification works (the gufo-runtime Nix image's curl cannot
+                # locate its CA bundle). Installs the hf CLI and pre-downloads
+                # both the model and the drafter to the PVC.
+                image: python:3.12-slim
+                env:
+                  - name: HF_TOKEN
+                    valueFrom:
+                      secretKeyRef:
+                        name: models-external-secret
+                        key: hf_token
+                  - name: HF_HUB_ENABLE_HF_TRANSFER
+                    value: "1"
+                command:
+                  - /bin/bash
+                  - -lc
+                  - |
+                    set -euo pipefail
+                    pip install -q --no-cache-dir --root-user-action=ignore huggingface_hub hf_transfer
+                    D=/models/cache/qwen4-35b-a3b
+                    mkdir -p "$D/DFlash2"
+                    # Revisions are pinned; hf download skips already-complete
+                    # files and resumes partial ones, but it does NOT replace
+                    # files from a different revision. Delete "$D" before
+                    # changing a pin (see the rollout note above).
+                    echo "[setup] downloading Qwen4-35B-A3B UD-Q8_K_XL (~58.3 GiB)"
+                    hf download unsloth/Qwen4-35B-A3B-GGUF \
+                      --revision 400b9113d44de8dfb8541a690aebbeaf8f597d3b \
+                      --include 'UD-Q8_K_XL/*.gguf' \
+                      --max-workers 8 \
+                      --local-dir "$D"
+                    echo "[setup] downloading Qwen4-35B-A3B DFlash2 drafter (240 MB)"
+                    hf download gufo-org/Qwen4-35B-A3B-DFlash2-GGUF \
+                      --revision 66d7eb473e4a26ce6331e7cf78a2551b439e341a \
+                      --include 'Qwen4-35B-A3B-DFlash2-Q4_K_M.gguf' \
+                      --local-dir "$D/DFlash2"
+                    echo "[setup] done"
+                volumeMounts:
+                  - name: model-cache
+                    mountPath: /models/cache
+            zeroscaling:
+              enabled: true
+              minReplicas: 1
+              cooldownPeriod: 1800
+              trigger:
+                # Same shape as the qwen-38-flash gufo entry: a single-series
+                # busy/idle signal; KubeElasti scales to zero when the raw value
+                # is below the threshold, so the idle boundary lives in threshold.
+                query: >-
+                  sum(rate(llamacpp:tokens_predicted_total{container="qwen4-35b-a3b"}[5m])) or vector(0)
+                threshold: "0.001"
             resources:
               limits:
                 amd.com/gpu: 1
-                memory: "100Gi"
+                memory: "124Gi"
                 cpu: "8"
               requests:
                 amd.com/gpu: 1
                 cpu: "4"
-                memory: "80Gi"
-            nodeSelector:
-              kubernetes.io/hostname: prod-talos-worker-nose
+                memory: "122Gi"
           - name: qwen-38-flash
             # DEPRECATED (2026-09-29): replaced by qwen-38-flash-halogen.
             # A/B test via litellm showed halogen wins the agentic profile:
@@ -769,6 +851,20 @@ spec:
             # embedded + ngram.hgn 47.7 GiB lookup table + tokenizer).
             # v2 is the 0.15.0 default: closer to the base model's outputs
             # than w4b+overlay and ~3.5 GiB less resident memory.
+            # Since 0.20.7 the speculative drafter is its own file,
+            # qwen38-flash-next-drafter-r2-ht4.hgn (1.39 GiB): faster than the
+            # checkpoint's own head, answers unchanged (every drafted token is
+            # verified). HALOGEN_CK_OVERLAY stays UNSET on purpose — with v2
+            # that is exactly what makes the server draft from the drafter
+            # file beside the checkpoint (0.23.2 docs/FLAGS.md); the flag is a
+            # w4b precision-sidecar selector only, never a drafter path.
+            #
+            # Rollout: before the first start on a new tag/revision, delete
+            # /models/cache/halogen/qwen38-flash-next-v2.hgn on tail (the
+            # drafter file is new, so it is fetched anyway). The
+            # download-if-miss check keeps a checkpoint already on disk, so
+            # the bump would otherwise serve the old bytes forever.
+            #
             # initContainer pre-downloads via hf (idempotent/resumable) so the
             # engine starts from a warm disk; HALOGEN_DOWNLOAD stays unset (the
             # container then opens no outbound connections at all).
@@ -789,7 +885,8 @@ spec:
             # so the server never makes outbound fetches on a client's behalf.
             #
             # Memory (upstream's 0.15.1+ startup fit, 128 GB): 62.1 GiB pinned
-            # v2 weights; the 524,288-position pool at MAX_TOK 32768 budgets
+            # v2 weights (+1.4 GiB drafter, counted in the same fit); the
+            # 524,288-position pool at MAX_TOK 32768 budgets
             # ~29 GiB (14.4 pool + 12.4 working/slots + ~2 margin covering the
             # vision tower scratch), leaving the rest as page cache for the
             # 47.7 GiB n-gram lookup table (streamed from disk, never
@@ -805,14 +902,19 @@ spec:
               storage: "200Gi"
             image:
               repository: ghcr.io/peonist-ai/halogen-flash-server
-              # Pinned deliberately (upstream's own guidance). 0.16.2 is the
-              # current release; the v2 checkpoint stays the default. Notable
-              # between 0.15.1 and here: the fixed startup pool fit (#117,
-              # which is what makes the vision tower affordable at 524K),
-              # faster short/long prompt reads, decode speedups, prompt-cache
-              # eviction that keeps the shared system prompt, and the
-              # disk-cache restore race fix (#121).
-              tag: 0.16.2
+              # Pinned deliberately (upstream's own guidance). 0.23.2 is the
+              # pin (0.23.3 exists; not taken in this change); the v2
+              # checkpoint stays the default and Flash-Next's engine is
+              # unchanged since 0.21.0. What moved between 0.16.2 and here:
+              # the concurrency mode is the default since 0.20.7 (a
+              # temperature-0 reply no longer varies with concurrency; the
+              # wording differs from 0.16.2's, same measured quality —
+              # HALOGEN_CONC_MODE=0 restores the legacy wording), the drafter
+              # became a separate faster file (0.20.7), the image moved to
+              # ROCm 10.1 in 0.20.0 (check host driver/firmware before the
+              # first start), and a thinking budget closes one token earlier
+              # as of 0.23.0 (the documented bound, not a regression).
+              tag: 0.23.2
             nodeSelector:
               kubernetes.io/hostname: prod-talos-worker-tail
             # Halogen pins the checkpoint into GPU-registered memory; the K8s
@@ -895,7 +997,9 @@ spec:
                 #
                 # --include is explicit (not --exclude): upstream added
                 # ngram.hgn (51 GiB) and v2.hgn (67 GiB) on 2026-09-29 and an
-                # exclude-only filter pulled both on the next pod restart.
+                # exclude-only filter pulled both on the next pod restart;
+                # 0.20.7 added drafter-r2-ht4.hgn (1.39 GiB), listed here so a
+                # wiped PVC refetches it beside the checkpoint.
                 # --revision pins the snapshot so upstream changes can never
                 # trigger a surprise re-download; bump deliberately.
                 image: python:3.12-slim
@@ -915,11 +1019,12 @@ spec:
                     pip install -q --no-cache-dir --root-user-action=ignore huggingface_hub hf_transfer
                     D=/models/cache/halogen
                     mkdir -p "$D"
-                    echo "[setup] downloading halogen v2 ckpt + ngram table + vision tower + tokenizer (~111 GiB)"
+                    echo "[setup] downloading halogen v2 ckpt + ngram table + drafter + vision tower + tokenizer (~112 GiB)"
                     hf download peonist-ai/halogen-qwen3.8-flash-next \
-                      --revision 5cc17cea1a10b502b4a5db41d8d2b1a0f22dba26 \
+                      --revision 2604f2c84ec27eee0c5020cc86df64503fbc5483 \
                       --include 'qwen38-flash-next-v2.hgn' \
                       --include 'qwen38-flash-next-ngram.hgn' \
+                      --include 'qwen38-flash-next-drafter-r2-ht4.hgn' \
                       --include 'qwen38-flash-next-vision.hgn' \
                       --include 'tokenizer/*' \
                       --max-workers 8 \
