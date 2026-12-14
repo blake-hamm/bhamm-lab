@@ -625,7 +625,7 @@ spec:
                 # verification works (the gufo-runtime Nix image's curl cannot
                 # locate its CA bundle). Installs the hf CLI and pre-downloads
                 # both the model and the drafter to the PVC.
-                image: python:3.12-slim
+                image: python:3.15-slim
                 env:
                   - name: HF_TOKEN
                     valueFrom:
@@ -773,7 +773,7 @@ spec:
                 # just works (the gufo-runtime Nix image's curl can't locate its CA
                 # bundle). Installs the `hf` CLI (huggingface_hub) and downloads the
                 # model to the /models/cache mount. Idempotent: skips if already present.
-                image: python:3.12-slim
+                image: python:3.15-slim
                 env:
                   - name: HF_TOKEN
                     valueFrom:
@@ -1003,7 +1003,7 @@ spec:
                 # wiped PVC refetches it beside the checkpoint.
                 # --revision pins the snapshot so upstream changes can never
                 # trigger a surprise re-download; bump deliberately.
-                image: python:3.12-slim
+                image: python:3.15-slim
                 env:
                   - name: HF_TOKEN
                     valueFrom:
@@ -2409,7 +2409,7 @@ spec:
                     cpu: "0.1"
             initContainers:
               - name: setup
-                image: python:3.12-slim
+                image: python:3.15-slim
                 env:
                   - name: HF_TOKEN
                     valueFrom:
@@ -2525,7 +2525,7 @@ spec:
               enabled: false
             initContainers:
               - name: setup
-                image: python:3.12-slim
+                image: python:3.15-slim
                 env:
                   - name: HF_TOKEN
                     valueFrom:
