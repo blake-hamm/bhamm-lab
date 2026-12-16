@@ -26,19 +26,22 @@ spec:
             enabled: true
           litellm:
             manage_config: true
-            # Alias route for Hermes session titling: halogen rejects
-            # response_format json_schema unless temperature 0 is explicit
-            # (sampling-under-schema is unimplemented server-side). This alias
-            # pins temperature 0 on the same halogen backend so hermes' title
-            # calls keep strict JSON output with zero 400s. Selected per-task
-            # via auxiliary.title_generation.model in the hermes profile configs.
+            # Alias route for Hermes session titling, on the same halogen
+            # backend. Strict JSON output comes from the schema mask, valid at
+            # any temperature since halogen 0.18.1; the leg pins the model
+            # card's thinking-mode sampling (1.0 / 0.95 / 20, per halogen
+            # docs/sampling.md), the point its benchmarks were run at.
+            # Selected per-task via auxiliary.title_generation.model in the
+            # hermes profile configs.
             extraModels:
               - model_name: qwen-38-flash-halogen-titler
                 litellm_params:
                   model: openai/qwen-38-flash-halogen
                   api_base: http://qwen-38-flash-halogen.models.svc.cluster.local:8080/v1
                   api_key: "dummy"
-                  temperature: 0
+                  temperature: 1.0
+                  top_p: 0.95
+                  top_k: 20
               # Role-semantic model groups (#401): consumers point at a role,
               # never a model. Go legs first (allowance is use-it-or-lose-it),
               # OpenRouter credits are the overflow leg, local hardware is the
@@ -166,17 +169,36 @@ spec:
                   order: 3
                   timeout: 1800
                   stream_timeout: 1800
-              # aux: local-only lane. order 1 mirrors the titler alias
-              # (temperature 0 pinned: halogen needs it for strict JSON
-              # schema output), order 2 is the 27b spare. No reasoning_effort
-              # — inherits the local server defaults.
+              # aux: local-only lane, ranked by failover quality. order 1 mirrors
+              # the titler alias and pins the model card's thinking-mode sampling
+              # (1.0 / 0.95 / 20, per halogen docs/sampling.md); strict JSON
+              # comes from the schema mask, valid at any temperature since
+              # halogen 0.18.1. order 2 qwen4 carries the model-card
+              # sampling pin (temperature 1.0 / top_p 0.95 / top_k 20): greedy
+              # decoding loops this model's thinking, and the pin overrides any
+              # sampling value a client sends. order 3 is the 27b, the final
+              # spare that outlives both Strix nodes. No reasoning_effort —
+              # inherits the local server defaults.
               - model_name: aux
                 litellm_params:
                   model: openai/qwen-38-flash-halogen
                   api_base: http://qwen-38-flash-halogen.models.svc.cluster.local:8080/v1
                   api_key: "dummy"
-                  temperature: 0
+                  temperature: 1.0
+                  top_p: 0.95
+                  top_k: 20
                   order: 1
+                  timeout: 1800
+                  stream_timeout: 1800
+              - model_name: aux
+                litellm_params:
+                  model: openai/qwen4-35b-a3b
+                  api_base: http://qwen4-35b-a3b.models.svc.cluster.local:8080/v1
+                  api_key: "dummy"
+                  temperature: 1.0
+                  top_p: 0.95
+                  top_k: 20
+                  order: 2
                   timeout: 1800
                   stream_timeout: 1800
               - model_name: aux
@@ -184,7 +206,7 @@ spec:
                   model: openai/qwen-38-27b
                   api_base: http://qwen-38-27b.models.svc.cluster.local:8080/v1
                   api_key: "dummy"
-                  order: 2
+                  order: 3
                   timeout: 1800
                   stream_timeout: 1800
             config:
