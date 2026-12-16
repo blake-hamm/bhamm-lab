@@ -70,7 +70,6 @@
   hardware.raspberry-pi.config.all.dt-overlays.vc4-kms-dsi-ili9881-7inch = {
     enable = true;
     params = {
-      dsi0 = { enable = true; }; # TEMP stage-18 diagnostic: DISP0/DSI0, revert if also black
       sizex = {
         enable = true;
         value = 720;
