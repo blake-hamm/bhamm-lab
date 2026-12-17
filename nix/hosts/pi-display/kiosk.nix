@@ -23,25 +23,27 @@ let
       --ozone-platform=wayland
   '';
 
-  # The DSI panel's card reports its connector connected while the panel is
-  # dark, and wlroots gives it layout origin, so every kiosk window mapped onto
-  # the invisible panel at session start. DRM card numbering is not stable
-  # across boots on this Pi (one cold boot put drm-rp1-dsi on card0 and vc4 on
-  # card1, so pinning an index sent every window to the dead panel and froze
-  # HDMI at the last console frame). Resolve the vc4/HDMI card by its driver at
-  # session start instead. REMOVE this whole wrapper when the DSI panel is
-  # fixed.
+  # Stock nixpkgs Mesa cannot target drm-rp1-dsi, and wlroots aborts a
+  # non-primary WLR_DRM_DEVICES card that lacks EGL/dmabuf, so the session
+  # drives ONLY the rp1 DSI card with pixman software compositing. DRM card
+  # numbering is not stable across boots, so resolve the card by its driver at
+  # session start. HDMI stays on fbcon as the console/fallback surface and is
+  # deliberately left out of WLR_DRM_DEVICES.
   labwcSession = pkgs.writeShellScript "labwc-hdmi-only" ''
-    vc4Card=""
+    rp1Card=""
     for d in /dev/dri/card[0-9]*; do
       driver=$(basename "$(readlink -f "/sys/class/drm/$(basename "$d")/device/driver")")
-      if [ "$driver" = "vc4-drm" ]; then
-        vc4Card="$d"
+      if [ "$driver" = "drm-rp1-dsi" ]; then
+        rp1Card="$d"
         break
       fi
     done
-    # last-known vc4 index as a fallback so greetd still starts a session
-    export WLR_DRM_DEVICES="''${vc4Card:-/dev/dri/card1}"
+    if [ -z "$rp1Card" ]; then
+      echo "labwcSession: no drm-rp1-dsi DRM card found under /dev/dri" >&2
+      exit 1
+    fi
+    export WLR_DRM_DEVICES="$rp1Card"
+    export WLR_RENDERER=pixman
     exec ${pkgs.labwc}/bin/labwc
   '';
 
