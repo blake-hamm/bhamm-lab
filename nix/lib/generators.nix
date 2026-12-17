@@ -30,6 +30,7 @@ let
       # these attrs and keeps the shared values, unchanged.
       targetUser = hostModule.deploy.targetUser or shared.username;
       targetPort = hostModule.deploy.targetPort or shared.sshPort;
+      buildOnTarget = hostModule.deploy.buildOnTarget or false;
     };
     imports = [ (lib.removeAttrs hostModule [ "deploy" "system" ]) ];
   };

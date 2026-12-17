@@ -64,6 +64,13 @@
 
   zramSwap.enable = true;
 
+  # OOM guard for native builds on the 4 GB board: a kernel build miss is
+  # expected to take 1-3 h, so keep parallelism low.
+  nix.settings = {
+    cores = 2;
+    max-jobs = 1;
+  };
+
   hardware.graphics.enable = true;
 
   # Desk-side debug login while the panel has no working scanout. Hash is of
