@@ -3,6 +3,9 @@
 let
   cfg = config.cfg.backups;
   user = shared.username;
+  # restic attrset, systemd unit and repository name derive from the host so
+  # any host can enable the module without colliding with another's backup.
+  host = config.networking.hostName;
 in
 {
   options.cfg.backups = {
@@ -11,6 +14,26 @@ in
       type = lib.types.enum [ "local" "rgw" ];
       default = "local";
       description = "Backup target. 'local' uses borgmatic to a local repo. 'rgw' uses restic to Ceph RGW.";
+    };
+    paths = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [
+        "/home/${user}"
+        "/mnt/bhamm"
+      ];
+      description = "Paths backed up by the rgw restic target.";
+    };
+    exclude = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [
+        "/home/${user}/.cache"
+        "/home/${user}/Downloads"
+        "/home/${user}/.local/share/Steam/steamapps/common"
+        "/home/${user}/.local/share/containers"
+        "/home/${user}/.conda"
+        "/home/${user}/backups"
+      ];
+      description = "Paths excluded by the rgw restic target.";
     };
   };
 
@@ -90,23 +113,13 @@ in
         '';
       };
 
-      services.restic.backups.framework = {
+      services.restic.backups.${host} = {
         initialize = true;
-        repository = "s3:https://rgw.bhamm-lab.com/framework-backup";
+        repository = "s3:https://rgw.bhamm-lab.com/${host}-backup";
         passwordFile = config.sops.secrets.restic_password.path;
         environmentFile = config.sops.templates."restic-rgw-env".path;
-        paths = [
-          "/home/${user}"
-          "/mnt/bhamm"
-        ];
-        exclude = [
-          "/home/${user}/.cache"
-          "/home/${user}/Downloads"
-          "/home/${user}/.local/share/Steam/steamapps/common"
-          "/home/${user}/.local/share/containers"
-          "/home/${user}/.conda"
-          "/home/${user}/backups"
-        ];
+        paths = cfg.paths;
+        exclude = cfg.exclude;
         pruneOpts = [
           "--keep-last 5"
           "--keep-daily 2"
@@ -126,7 +139,7 @@ in
       home-manager.users.${user}.home.packages = with pkgs; [ restic ];
 
       # Enable progress output in systemd journal (non-TTY)
-      systemd.services.restic-backups-framework.serviceConfig.Environment = [ "RESTIC_PROGRESS_FPS=0.05" ];
+      systemd.services."restic-backups-${host}".serviceConfig.Environment = [ "RESTIC_PROGRESS_FPS=0.05" ];
     })
   ]);
 }

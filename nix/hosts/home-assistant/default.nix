@@ -21,6 +21,10 @@
         nameservers = [ "10.0.9.2" ];
       };
     };
+    backups.enable = true;
+    backups.target = "rgw";
+    backups.paths = [ "/var/lib/hass" ];
+    backups.exclude = [ ];
   };
 
   # Disable cloud-init after first boot (Proxmox metadata already applied)
