@@ -1,0 +1,37 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: home-assistant-common
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "14"
+spec:
+  destination:
+    namespace: home-assistant
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    repoURL: https://codeberg.org/blake-hamm/bhamm-lab.git
+    targetRevision: main
+    path: kubernetes/charts/common
+    helm:
+      valuesObject:
+        name: home-assistant
+        ingressRoutes:
+          - enabled: true
+            name: ha
+            ingressClass: traefik-external
+            routes:
+              - kind: Rule
+                match: Host(`ha.bhamm-lab.com`)
+                services:
+                  - name: external-ha
+                    scheme: http
+                    port: 80
+  syncPolicy:
+    syncOptions:
+      - ApplyOutOfSyncOnly=true
+      - CreateNamespace=true
+    automated:
+      prune: true
+      selfHeal: true
