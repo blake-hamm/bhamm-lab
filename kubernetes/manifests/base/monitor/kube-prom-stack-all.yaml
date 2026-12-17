@@ -250,6 +250,7 @@ spec:
                       - '10.0.30.12:9100' # Indy
                       - '10.0.30.13:9100' # Japan
                       - '10.0.30.21:9100' # Garage (VLAN 30 for direct L2)
+                      - '10.0.30.22:9100' # Home Assistant (VLAN 30 for direct L2)
                       - '10.0.9.3:9100' # orangepi-zero3
                       - '10.0.9.4:9100' # orangepi-zero3-backup
               - job_name: 'ceph'
