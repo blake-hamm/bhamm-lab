@@ -49,12 +49,13 @@ env:
   OPENTOFU_VERSION: v1.13.2
   TFLINT_VERSION: v0.65.0
   TRIVY_VERSION: v0.76.1
-  KNOWN_STACKS: "backblaze cloudflare gcp kubernetes proxmox/garage proxmox/talos"
+  KNOWN_STACKS: "backblaze cloudflare gcp kubernetes proxmox/garage proxmox/home-assistant proxmox/talos"
   # ENABLED_STACKS are planned; only APPLY_STACKS may be applied on PR push
-  # (PR-as-deployment). Every ENABLED stack is now apply-eligible:
-  # proxmox/talos graduated once its CI plans proved stable (VMs carry
-  # prevent_destroy); gcp graduated after its first plans proved clean.
-  ENABLED_STACKS: "proxmox/garage backblaze cloudflare proxmox/talos gcp"
+  # (PR-as-deployment). Every stack except proxmox/home-assistant is
+  # apply-eligible: proxmox/talos graduated once its CI plans proved stable
+  # (VMs carry prevent_destroy); gcp graduated after its first plans proved
+  # clean. proxmox/home-assistant is PLAN-ONLY until its plans prove stable.
+  ENABLED_STACKS: "proxmox/garage backblaze cloudflare proxmox/talos gcp proxmox/home-assistant"
   APPLY_STACKS: "proxmox/garage backblaze cloudflare proxmox/talos gcp"
   # single source of truth for the commit-status context prefix: contexts
   # are <prefix>:<stack-id-with-slashes-as-dashes>, posted only for stacks
@@ -515,6 +516,23 @@ jobs:
                 # gcp is in APPLY_STACKS: PR-as-deployment applies it on push.
                 grab GOOGLE_CREDENTIALS secret/data/external/gcp-cicd google_credentials
                 export GOOGLE_CREDENTIALS
+                ;;
+              proxmox/home-assistant)
+                # PLAN-ONLY enrollment (not in APPLY_STACKS): same creds as
+                # proxmox/garage -- RGW state backend + proxmox provider creds.
+                grab AWS_ACCESS_KEY_ID secret/data/core/ceph s3_access_key
+                export AWS_ACCESS_KEY_ID
+                grab AWS_SECRET_ACCESS_KEY secret/data/core/ceph s3_secret_key
+                export AWS_SECRET_ACCESS_KEY
+                grab PROXMOX_VE_USERNAME secret/data/external/proxmox PROXMOX_VE_USERNAME
+                export PROXMOX_VE_USERNAME
+                grab PROXMOX_VE_PASSWORD secret/data/external/proxmox PROXMOX_VE_PASSWORD
+                export PROXMOX_VE_PASSWORD
+                # plan against method's VLAN 30 address, not the stack default on
+                # VLAN 20: the job pod is on VLAN 30 with jumbo frames (Cilium MTU
+                # 8950) while inter-VLAN routing caps at 1500 and drops jumbo-sized
+                # TLS segments silently, which the provider reports as EOF.
+                PLAN_EXTRA=(-var proxmox_url=https://10.0.30.11:8006)
                 ;;
               *)
                 echo "no credential wiring for stack '$dir' (ENABLED_STACKS outpaced the plan step)"
