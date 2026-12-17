@@ -58,32 +58,11 @@
   # display_auto_detect=1 and dtoverlay=vc4-kms-v3d are defaults from the
   # vendor module and are left untouched.
   #
-  # Firmware autodetect does NOT enable this panel: the generated config.txt
-  # carries display_auto_detect=1 and no ili9881 overlay, and the booted system
-  # shows no DSI connector and no ili9881/goodix modules. The overlay below is
-  # therefore mandatory, not a fallback.
-  #
-  # vc4-kms-dsi-ili9881-7inch defaults to DSI1 and i2c_csi_dsi, which is the
-  # CAM/DISP 1 connector the ribbon is on. The `dsi0` parameter is deliberately
-  # omitted: it selects DISP0/DSI0 (i2c_csi_dsi0). Add
-  # `dsi0 = { enable = true; };` to params only if the ribbon moves to CAM/DISP 0.
-  hardware.raspberry-pi.config.all.dt-overlays.vc4-kms-dsi-ili9881-7inch = {
-    enable = true;
-    params = {
-      sizex = {
-        enable = true;
-        value = 720;
-      };
-      sizey = {
-        enable = true;
-        value = 1280;
-      };
-      rotation = {
-        enable = true;
-        value = 0;
-      };
-    };
-  };
+  # Touch Display 2 is declared by the bootloader's display auto-detect
+  # (display_auto_detect=1 in config.txt; requires a current EEPROM via
+  # `rpi-eeprom-update`). Do NOT bake vc4-kms-dsi-ili9881-7inch here: the
+  # bootloader's boot-time DT patch collides with a baked overlay
+  # (phandle mismatch → panel probe fails with -22). Stage 20, 2026-12.
 
   # NOTE: nixos-raspberrypi.nixosModules.raspberry-pi-5.display-rp1 is NOT
   # imported on purpose. It only writes an X11 OutputClass
