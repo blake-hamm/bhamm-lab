@@ -225,6 +225,18 @@ data:
         icon: mdi-heart-pulse
         url: https://health-receiver.bhamm-lab.com/healthz
 
+    - name: Family
+      icon: mdi-account-group
+      items:
+      - title: Monica
+        description: Personal CRM / family contacts
+        icon: mdi-account-heart
+        url: https://monica.bhamm-lab.com
+      - title: Radicale
+        description: Family calendar (CalDAV)
+        icon: mdi-calendar-account
+        url: https://dav.bhamm-lab.com/.web
+
     - name: Monitoring
       icon: mdi-finance
       items:
