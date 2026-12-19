@@ -1,0 +1,102 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monica-common
+  namespace: argocd
+  annotations:
+    # Before the workloads (22): the namespace, LimitRange, PVC (inner wave 1),
+    # CNPG cluster (17), k8up schedule (25) and IngressRoute must exist first.
+    argocd.argoproj.io/sync-wave: "21"
+spec:
+  destination:
+    namespace: monica
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    repoURL: https://codeberg.org/blake-hamm/bhamm-lab.git
+    targetRevision: feature/monica
+    path: kubernetes/charts/common
+    helm:
+      valuesObject:
+        # The chart uses .Values.name as the namespace for every object it
+        # renders, so this must be the namespace itself.
+        name: monica
+        # PHP app + queue + cron pods; one core ceiling keeps boots and
+        # imports from being OOM-killed by the 512Mi fleet default.
+        limitRange:
+          enabled: true
+          defaultRequest:
+            cpu: 100m
+            memory: 256Mi
+          defaultLimit:
+            cpu: "1"
+            memory: 1Gi
+        # One shared volume for Laravel's storage tree: Passport OAuth signing
+        # keys, user uploads and framework caches/logs. Three Deployments
+        # (app, queue, cron) mount it on different nodes, so the claim must be
+        # RWX on CephFS; csi-rbd-sc (RWO) left two pods unable to attach.
+        pvc:
+          - name: monica-storage
+            storageSize: 5Gi
+            accessMode: ReadWriteMany
+            storageClassName: csi-cephfs-sc
+        k8up:
+          backup:
+            enabled: true
+          # Fresh app: nothing has been backed up yet, so there is nothing to
+          # restore from.
+          restore:
+            enabled: false
+        # Per-app PostgreSQL cluster (CNPG). The app connects as the initdb
+        # owner through CNPG's own monica-postgresql-app Secret; no database
+        # credentials live in Vault.
+        postgresql:
+          enabled: true
+          instances: 1
+          storageSize: 5Gi
+          imageName: "ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie"
+          databaseName: monica
+          backup:
+            enabled: true
+          # FIRST PROVISIONING: enabling restore flips bootstrap to recovery
+          # from a barman backup that does not exist yet. Flip only for a
+          # restore test.
+          restore:
+            enabled: false
+        # APP_KEY and the Authelia OIDC client secret are minted in Vault at
+        # /default/monica; the values never live in git. The client id is the
+        # literal monica pinned in the Deployment env. Losing APP_KEY makes
+        # Monica's encrypted data unrecoverable.
+        externalSecrets:
+          enabled: true
+          secrets:
+            - secretKey: APP_KEY
+              remoteRef:
+                key: /default/monica
+                property: app_key
+            - secretKey: oidc_client_secret
+              remoteRef:
+                key: /default/monica
+                property: oidc_client_secret
+        ingressRoutes:
+          - name: monica
+            ingressClass: traefik-external
+            routes:
+              - match: Host(`monica.bhamm-lab.com`)
+                kind: Rule
+                # default-headers only: no forwardauth. Bearer/API-key, MCP and
+                # DAV clients break behind Authelia; native Monica accounts are
+                # the gate.
+                middlewares:
+                  - name: default-headers
+                services:
+                  - name: monica
+                    scheme: http
+                    port: 80
+  syncPolicy:
+    syncOptions:
+      - ApplyOutOfSyncOnly=true
+      - CreateNamespace=true
+    automated:
+      prune: true
+      selfHeal: true
