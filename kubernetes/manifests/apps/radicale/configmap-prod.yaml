@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: radicale-config
+  namespace: radicale
+  annotations:
+    argocd.argoproj.io/sync-wave: "21"
+# Keys verified against DOCUMENTATION.md at tag v3.9.3; the bcrypt module
+# ships in the official image. Radicale reads INI, not YAML.
+data:
+  config: |
+    [server]
+    hosts = 0.0.0.0:5232
+
+    [auth]
+    type = htpasswd
+    htpasswd_filename = /etc/radicale-secret/htpasswd
+    htpasswd_encryption = bcrypt
+
+    [storage]
+    filesystem_folder = /data/collections
+
+    [web]
+    type = internal
