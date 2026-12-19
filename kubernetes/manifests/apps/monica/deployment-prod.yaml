@@ -1,0 +1,411 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monica-app
+  namespace: monica
+  annotations:
+    # After monica-common (21): namespace, PVC, CNPG cluster and ExternalSecret
+    # must exist before the pod starts.
+    argocd.argoproj.io/sync-wave: "22"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  # /var/www/html/storage is a single-writer RWO volume: a RollingUpdate
+  # surge pod would deadlock on Multi-Attach.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: monica-app
+  template:
+    metadata:
+      labels:
+        app: monica-app
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 33
+        runAsGroup: 33
+        fsGroup: 33
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: monica
+          # Preview tag: v6 is the only line with the first-party MCP server.
+          # Never latest (still v4.1.2) and never ghcr.io/monicahq (amd64-only).
+          image: monica:6.0.0-preview.2-apache
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          env:
+            - name: APP_ENV
+              value: production
+            - name: APP_DEBUG
+              value: "false"
+            - name: APP_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: monica-external-secret
+                  key: APP_KEY
+            - name: APP_URL
+              value: https://monica.bhamm-lab.com
+            - name: OIDC_BASE_URL
+              value: https://auth.bhamm-lab.com
+            - name: OIDC_NAME
+              value: Authelia
+            - name: OIDC_CLIENT_ID
+              value: monica
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: monica-external-secret
+                  key: oidc_client_secret
+            # Traefik sits in the pod CIDR, same trusted range other
+            # Traefik-fronted apps pin.
+            - name: APP_TRUSTED_PROXIES
+              value: 10.244.0.0/16
+            - name: MONICA_SELF_HOSTED
+              value: "true"
+            - name: DB_CONNECTION
+              value: pgsql
+            - name: DB_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: monica-postgresql-app
+                  key: host
+            - name: DB_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: monica-postgresql-app
+                  key: port
+            - name: DB_DATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: monica-postgresql-app
+                  key: dbname
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: monica-postgresql-app
+                  key: username
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: monica-postgresql-app
+                  key: password
+            # No Redis/Meilisearch/S3 required: database-backed queue, cache
+            # and sessions.
+            - name: QUEUE_CONNECTION
+              value: database
+            - name: CACHE_STORE
+              value: database
+            - name: SESSION_DRIVER
+              value: database
+            - name: TZ
+              value: America/Denver
+          # The entrypoint runs monica:setup + db:seed on first boot, which can
+          # take 120-300s; give readiness plenty of runway.
+          readinessProbe:
+            httpGet:
+              path: /up
+              port: http
+            initialDelaySeconds: 180
+            periodSeconds: 30
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /up
+              port: http
+            initialDelaySeconds: 300
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              # Whole cores as integer 1: 1000m makes Argo compare unequal
+              # against the canonicalised value forever.
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /var/www/html/storage
+              name: monica-storage
+      volumes:
+        - name: monica-storage
+          persistentVolumeClaim:
+            claimName: monica-storage
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monica-queue
+  namespace: monica
+  annotations:
+    argocd.argoproj.io/sync-wave: "22"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: monica-queue
+  template:
+    metadata:
+      labels:
+        app: monica-queue
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 33
+        runAsGroup: 33
+        fsGroup: 33
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: monica-queue
+          image: monica:6.0.0-preview.2-apache
+          # Override the entrypoint's apache branch so the queue worker skips
+          # monica:setup/db:seed; entrypoint.sh execs this command directly.
+          command:
+            - php
+            - artisan
+            - queue:work
+            - --sleep=10
+            - --timeout=0
+            - --tries=3
+            - --queue=high,default,low
+          env:
+            - name: APP_ENV
+              value: production
+            - name: APP_DEBUG
+              value: "false"
+            - name: APP_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: monica-external-secret
+                  key: APP_KEY
+            - name: APP_URL
+              value: https://monica.bhamm-lab.com
+            - name: OIDC_BASE_URL
+              value: https://auth.bhamm-lab.com
+            - name: OIDC_NAME
+              value: Authelia
+            - name: OIDC_CLIENT_ID
+              value: monica
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: monica-external-secret
+                  key: oidc_client_secret
+            # Traefik sits in the pod CIDR, same trusted range other
+            # Traefik-fronted apps pin.
+            - name: APP_TRUSTED_PROXIES
+              value: 10.244.0.0/16
+            - name: MONICA_SELF_HOSTED
+              value: "true"
+            - name: DB_CONNECTION
+              value: pgsql
+            - name: DB_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: monica-postgresql-app
+                  key: host
+            - name: DB_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: monica-postgresql-app
+                  key: port
+            - name: DB_DATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: monica-postgresql-app
+                  key: dbname
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: monica-postgresql-app
+                  key: username
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: monica-postgresql-app
+                  key: password
+            # No Redis/Meilisearch/S3 required: database-backed queue, cache
+            # and sessions.
+            - name: QUEUE_CONNECTION
+              value: database
+            - name: CACHE_STORE
+              value: database
+            - name: SESSION_DRIVER
+              value: database
+            - name: TZ
+              value: America/Denver
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /var/www/html/storage
+              name: monica-storage
+      volumes:
+        - name: monica-storage
+          persistentVolumeClaim:
+            claimName: monica-storage
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monica-cron
+  namespace: monica
+  annotations:
+    argocd.argoproj.io/sync-wave: "22"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: monica-cron
+  template:
+    metadata:
+      labels:
+        app: monica-cron
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 33
+        runAsGroup: 33
+        fsGroup: 33
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: monica-cron
+          image: monica:6.0.0-preview.2-apache
+          # Schedule runner, not apache: same entrypoint-skip as the queue.
+          command:
+            - php
+            - artisan
+            - schedule:work
+          env:
+            - name: APP_ENV
+              value: production
+            - name: APP_DEBUG
+              value: "false"
+            - name: APP_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: monica-external-secret
+                  key: APP_KEY
+            - name: APP_URL
+              value: https://monica.bhamm-lab.com
+            - name: OIDC_BASE_URL
+              value: https://auth.bhamm-lab.com
+            - name: OIDC_NAME
+              value: Authelia
+            - name: OIDC_CLIENT_ID
+              value: monica
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: monica-external-secret
+                  key: oidc_client_secret
+            # Traefik sits in the pod CIDR, same trusted range other
+            # Traefik-fronted apps pin.
+            - name: APP_TRUSTED_PROXIES
+              value: 10.244.0.0/16
+            - name: MONICA_SELF_HOSTED
+              value: "true"
+            - name: DB_CONNECTION
+              value: pgsql
+            - name: DB_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: monica-postgresql-app
+                  key: host
+            - name: DB_PORT
+              valueFrom:
+                secretKeyRef:
+                  name: monica-postgresql-app
+                  key: port
+            - name: DB_DATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: monica-postgresql-app
+                  key: dbname
+            - name: DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: monica-postgresql-app
+                  key: username
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: monica-postgresql-app
+                  key: password
+            # No Redis/Meilisearch/S3 required: database-backed queue, cache
+            # and sessions.
+            - name: QUEUE_CONNECTION
+              value: database
+            - name: CACHE_STORE
+              value: database
+            - name: SESSION_DRIVER
+              value: database
+            - name: TZ
+              value: America/Denver
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /var/www/html/storage
+              name: monica-storage
+      volumes:
+        - name: monica-storage
+          persistentVolumeClaim:
+            claimName: monica-storage
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: monica
+  namespace: monica
+  annotations:
+    argocd.argoproj.io/sync-wave: "22"
+spec:
+  type: ClusterIP
+  selector:
+    app: monica-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP

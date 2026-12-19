@@ -1,0 +1,119 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: radicale
+  namespace: radicale
+  annotations:
+    argocd.argoproj.io/sync-wave: "22"
+spec:
+  replicas: 1
+  revisionHistoryLimit: 2
+  # RWO PVC with a single replica: a RollingUpdate surge pod would deadlock on
+  # Multi-Attach against the same volume.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: radicale
+  template:
+    metadata:
+      labels:
+        app: radicale
+    spec:
+      automountServiceAccountToken: false
+      # The image's user is the non-numeric name `radicale`; kubelet cannot
+      # verify non-numeric users under runAsNonRoot. Upstream Dockerfile pins
+      # uid/gid 1000, so pin it numerically here.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: radicale
+          # Pinned tag (no v prefix on ghcr); matches the config keys and
+          # bcrypt support verified at v3.9.3.
+          image: ghcr.io/kozea/radicale:3.9.3
+          ports:
+            - name: http
+              containerPort: 5232
+              protocol: TCP
+          # No args or env needed: the image Cmd already binds
+          # --hosts 0.0.0.0:5232,[::]:5232 and reads /etc/radicale/config,
+          # where the ConfigMap is mounted.
+          readinessProbe:
+            tcpSocket:
+              port: 5232
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 5232
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /etc/radicale
+              name: radicale-config
+              readOnly: true
+            - mountPath: /etc/radicale-secret
+              name: radicale-htpasswd
+              readOnly: true
+            - mountPath: /data
+              name: radicale-data
+            # read-only rootfs: the image's HOME is /var/lib/radicale.
+            - mountPath: /tmp
+              name: tmp
+            - mountPath: /var/lib/radicale
+              name: home
+      volumes:
+        - name: radicale-config
+          configMap:
+            name: radicale-config
+        - name: radicale-htpasswd
+          secret:
+            secretName: radicale-external-secret
+            defaultMode: 0440
+            items:
+              - key: htpasswd
+                path: htpasswd
+        - name: radicale-data
+          persistentVolumeClaim:
+            claimName: radicale-data
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: radicale
+  namespace: radicale
+  annotations:
+    argocd.argoproj.io/sync-wave: "23"
+  labels:
+    app: radicale
+spec:
+  type: ClusterIP
+  selector:
+    app: radicale
+  ports:
+    - name: http
+      port: 5232
+      targetPort: http
+      protocol: TCP
