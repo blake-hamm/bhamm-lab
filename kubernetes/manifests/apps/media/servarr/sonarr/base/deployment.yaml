@@ -24,9 +24,23 @@ spec:
         runAsGroup: 1000
         fsGroup: 1000
         fsGroupChangePolicy: "OnRootMismatch"
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - sonarr
+                        - radarr
+                        - sabnzbd
+                topologyKey: kubernetes.io/hostname
       containers:
         - name: sonarr
-          image: lscr.io/linuxserver/sonarr:4.0.17.2952-ls313
+          image: lscr.io/linuxserver/sonarr:4.0.20.3014-ls10
           resources:
             requests:
               cpu: "250m"
@@ -35,13 +49,34 @@ spec:
               # 500m throttled 99% of CFS periods. An import is a full
               # cross-volume copy (downloads and media are separate CephFS
               # volumes, so copyUsingHardlinks can never link) plus MediaInfo
-              # per file. Same 2 CPU / 250m shape as sabnzbd (#420).
-              cpu: "2"
-              # OOMKilled at 1Gi after a 50-minute import ramp
-              # (275Mi -> 484Mi -> spike past the limit).
-              memory: "2Gi"
+              # per file. Serial ffprobe imports don't parallelize; 3 cores is
+              # throttle-margin insurance against thread-pool starvation,
+              # which wedged sonarr for 2.5 days (#420 context).
+              cpu: "3"
+              # 2Gi limit OOMKilled 2026-12-19 03:13:55Z during a 7-episode
+              # import burst; 30d sampled peak 1008MiB. .NET GC defaults to
+              # ~75% of the cgroup limit (~1.5Gi managed heap at 2Gi) plus
+              # ffprobe children, so sampled RSS undershoots the real ceiling.
+              # 3Gi gives burst headroom while requests stay at 256Mi.
+              memory: "3Gi"
           ports:
             - containerPort: 8989
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: 8989
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: 8989
+            initialDelaySeconds: 120
+            periodSeconds: 60
+            timeoutSeconds: 10
+            failureThreshold: 6
           volumeMounts:
             - name: sonarr-config
               mountPath: /config

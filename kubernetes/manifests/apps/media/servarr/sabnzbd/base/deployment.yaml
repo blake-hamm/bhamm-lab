@@ -24,6 +24,20 @@ spec:
         runAsGroup: 1000
         fsGroup: 1000
         fsGroupChangePolicy: "OnRootMismatch"
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - sonarr
+                        - radarr
+                        - sabnzbd
+                topologyKey: kubernetes.io/hostname
       containers:
         - name: sabnzbd
           image: lscr.io/linuxserver/sabnzbd:5.2.0

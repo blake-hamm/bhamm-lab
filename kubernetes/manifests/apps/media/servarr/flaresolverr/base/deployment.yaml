@@ -26,6 +26,7 @@ spec:
               memory: "128Mi"
             limits:
               cpu: "500m"
-              memory: "512Mi"
+              # 30d peak 477Mi at the old 512Mi limit — 1Gi is burst headroom.
+              memory: "1Gi"
           ports:
             - containerPort: 8191

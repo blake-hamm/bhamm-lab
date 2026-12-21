@@ -48,7 +48,6 @@ spec:
         pvc:
           - name: radarr-config
           - name: cleanuparr-config
-          - name: huntarr-config
           - name: unpackerr-config
           - name: jellyfin-config
             storageSize: 5Gi
@@ -56,7 +55,6 @@ spec:
           - name: prowlarr-config
           - name: qbittorrent-config
           - name: gluetun-config
-          - name: sabnzbd-gluetun-config
           - name: sabnzbd-config
           - name: jellyseerr-config
           - name: downloads

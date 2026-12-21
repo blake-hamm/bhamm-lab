@@ -27,14 +27,15 @@ spec:
       containers:
         - name: gluetun
           image: ghcr.io/qdm12/gluetun:v3.41.1
-          # 7d sampled max sat AT the old 128Mi limit (2 restarts) — raise, not trim.
+          # 7d sampled max sat AT the old 128Mi limit (2 restarts); 30d peak
+          # then hit 99.9% of 256Mi — raise, not trim.
           resources:
             requests:
               cpu: "50m"
               memory: "96Mi"
             limits:
               cpu: "500m"
-              memory: "256Mi"
+              memory: "512Mi"
           env:
             - name: VPN_SERVICE_PROVIDER
               value: protonvpn
@@ -93,7 +94,7 @@ spec:
             - name: WEBUI_PORT
               value: "8080"
             - name: DOCKER_MODS
-              value: "ghcr.io/t-anc/gsp-qbittorent-gluetun-sync-port-mod:main"
+              value: "ghcr.io/t-anc/gsp-qbittorent-gluetun-sync-port-mod:main@sha256:d2d281ee7bbd86e298955f19241fc65625e86b56b603210a3eeb518763996a1b"
             - name: GSP_GTN_API_KEY
               valueFrom:
                 secretKeyRef:

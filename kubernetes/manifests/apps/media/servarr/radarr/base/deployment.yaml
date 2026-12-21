@@ -24,24 +24,55 @@ spec:
         runAsGroup: 1000
         fsGroup: 1000
         fsGroupChangePolicy: "OnRootMismatch"
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - sonarr
+                        - radarr
+                        - sabnzbd
+                topologyKey: kubernetes.io/hostname
       containers:
         - name: radarr
-          image: lscr.io/linuxserver/radarr:6.2.1
+          image: lscr.io/linuxserver/radarr:6.4.4.10685-ls327
           resources:
             requests:
               cpu: "250m"
               memory: "256Mi"
             limits:
               # CPU is idle between imports, so this is burst headroom for the
-              # same cross-volume copy + MediaInfo work sonarr does; 500m
-              # queues that behind throttling for the whole import.
-              cpu: "2"
-              # 512Mi limit OOMKilled during imports (same between-sample
-              # spike pattern as sonarr in #363) and the idle plateau is now
-              # ~540Mi, leaving one import burst of headroom at 1Gi.
-              memory: "2Gi"
+              # same cross-volume copy + MediaInfo work sonarr does. 30d peak
+              # sat at 100% CPU for a 20.4h throttle episode, so 3 cores buys
+              # margin against serial ffprobe thread-pool starvation.
+              cpu: "3"
+              # 30d sampled peak 1186MiB; same .NET GC ~75%-of-limit heap plus
+              # ffprobe children shape as sonarr (OOMKilled at 2Gi on
+              # 2026-12-19). 3Gi is burst headroom; requests stay at 256Mi.
+              memory: "3Gi"
           ports:
             - containerPort: 7878
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: 7878
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: 7878
+            initialDelaySeconds: 120
+            periodSeconds: 60
+            timeoutSeconds: 10
+            failureThreshold: 6
           volumeMounts:
             - name: radarr-config
               mountPath: /config
