@@ -595,7 +595,7 @@ spec:
               storage: "150Gi"
             image:
               repository: ghcr.io/gufo-org/toolboxes/gufo-runtime
-              tag: 0.42.0
+              tag: 0.44.0
             nodeSelector:
               kubernetes.io/hostname: prod-talos-worker-nose
             # ROCm GPU memory mapping locks (mlock) host memory. The K8s
@@ -937,7 +937,7 @@ spec:
               # ROCm 10.1 in 0.20.0 (check host driver/firmware before the
               # first start), and a thinking budget closes one token earlier
               # as of 0.23.0 (the documented bound, not a regression).
-              tag: 0.23.2
+              tag: 0.23.11
             nodeSelector:
               kubernetes.io/hostname: prod-talos-worker-tail
             # Halogen pins the checkpoint into GPU-registered memory; the K8s
