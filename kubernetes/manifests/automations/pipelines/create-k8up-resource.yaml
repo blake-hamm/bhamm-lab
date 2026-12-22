@@ -358,7 +358,8 @@ spec:
         source: |-
           set -eu
 
-          max_retries=90
+          # 100 attempts => ~42300s total poll budget, above k8up 36000s activeDeadlineSeconds
+          max_retries=100
           delay=10
           add_delay=10
           max_delay=600
@@ -399,6 +400,21 @@ spec:
             fi
             echo "Sleeping for $delay seconds..."
           done
+
+          # Re-check once after the poll budget: the CR may have completed during the last sleep.
+          echo "Final check after poll budget exhausted..."
+          status=$(kubectl get {{inputs.parameters.kind}}/{{inputs.parameters.k8up-name}} -n {{inputs.parameters.target-namespace}} -o jsonpath='{.status.conditions[?(@.type=="Completed")].status}' 2>/dev/null || echo "")
+          reason=$(kubectl get {{inputs.parameters.kind}}/{{inputs.parameters.k8up-name}} -n {{inputs.parameters.target-namespace}} -o jsonpath='{.status.conditions[?(@.type=="Completed")].reason}' 2>/dev/null || echo "")
+          echo "Status: '$status', Reason: '$reason'"
+
+          if [ "$status" = "True" ] && [ "$reason" = "Succeeded" ]; then
+            echo "✅ Resource completed successfully!"
+            exit 0
+          elif [ "$reason" = "Failed" ]; then
+            echo "❌ Resource failed!"
+            kubectl get {{inputs.parameters.kind}}/{{inputs.parameters.k8up-name}} -n {{inputs.parameters.target-namespace}} -o yaml
+            exit 1
+          fi
 
           echo "❌ Timeout waiting for resource to complete"
           kubectl get {{inputs.parameters.kind}}/{{inputs.parameters.k8up-name}} -n {{inputs.parameters.target-namespace}} -o yaml
