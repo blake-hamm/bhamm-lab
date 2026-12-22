@@ -48,6 +48,7 @@ spec:
               value:
                 limits:
                   gpu.intel.com/i915: 1
+                  memory: "2Gi"
                 requests:
                   gpu.intel.com/i915: 1
   syncPolicy:
