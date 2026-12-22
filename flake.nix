@@ -53,6 +53,11 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # Unofficial third-party flake; rev pinned 2026-12-18 and bumped by hand.
+    moonfin = {
+      url = "github:siew24/moonfin-flake/da6db7a0da2df205661bb5751a710ae5b84c3453";
+    };
+
     nvf = {
       url = "github:notashelf/nvf";
       inputs.nixpkgs.follows = "nixpkgs";

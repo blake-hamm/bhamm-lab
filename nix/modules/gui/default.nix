@@ -5,6 +5,7 @@
     ./gnome.nix
     ./kitty.nix
     ./ghostty.nix
+    ./moonfin.nix
     ./steam.nix
     ./vscode.nix
     ./vesktop.nix

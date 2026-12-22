@@ -21,6 +21,7 @@
     backups.enable = true;
     backups.target = "rgw";
     cephfs.enable = true;
+    moonfin.enable = true;
   };
 
   boot.binfmt.emulatedSystems = [ "aarch64-linux" ];
