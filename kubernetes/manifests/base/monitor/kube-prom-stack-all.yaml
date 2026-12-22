@@ -23,6 +23,30 @@ spec:
           create: true
           rules:
             windows: false
+        # Leading indicators of TSDB compaction failure (corrupt WAL) and WAL growth.
+        # The stack's bundled PrometheusTSDBCompactionsFailing rule waits 4h and is
+        # warning-only, so a failing compaction can go unnoticed until the disk fills.
+        additionalPrometheusRulesMap:
+          tsdb:
+            groups:
+              - name: monitor-tsdb
+                rules:
+                  - alert: TSDBCompactionFailing
+                    annotations:
+                      description: Prometheus {{ $labels.namespace }}/{{ $labels.pod }} has had {{ $value | humanize }} failed TSDB compactions in the last 15m. Check WAL health and disk usage before the WAL grows unbounded.
+                      summary: Prometheus TSDB compactions are failing.
+                    expr: increase(prometheus_tsdb_compactions_failed_total{job="monitor-prometheus",namespace="monitor"}[15m]) > 0
+                    for: 0s
+                    labels:
+                      severity: warning
+                  - alert: TSDBWALGrowth
+                    annotations:
+                      description: Prometheus {{ $labels.namespace }}/{{ $labels.pod }} TSDB WAL is {{ $value | humanize1024 }}B, above the 8e9 byte threshold on a 25GiB PVC. At the observed ~5.7GB/day growth this fills the disk within days; check for failing compaction.
+                      summary: Prometheus TSDB WAL storage is above 8GiB.
+                    expr: prometheus_tsdb_wal_storage_size_bytes{job="monitor-prometheus",namespace="monitor"} > 8e9
+                    for: 15m
+                    labels:
+                      severity: warning
         prometheus-windows-exporter:
           prometheus:
             monitor:
