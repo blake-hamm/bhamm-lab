@@ -15,6 +15,8 @@ spec:
           - name: k8up-endpoint
           - name: k8up-bucket
           - name: k8up-secret
+          - name: keep-jobs
+            value: "3"
       steps:
         - - name: pre-k8up-check
             template: k8up-check
@@ -30,6 +32,8 @@ spec:
                   value: "{{inputs.parameters.k8up-bucket}}"
                 - name: k8up-secret
                   value: "{{inputs.parameters.k8up-secret}}"
+                - name: keep-jobs
+                  value: "{{inputs.parameters.keep-jobs}}"
         - - name: k8up-backup
             template: k8up-backup
             arguments:
@@ -44,6 +48,8 @@ spec:
                   value: "{{inputs.parameters.k8up-bucket}}"
                 - name: k8up-secret
                   value: "{{inputs.parameters.k8up-secret}}"
+                - name: keep-jobs
+                  value: "{{inputs.parameters.keep-jobs}}"
         - - name: k8up-prune
             template: k8up-prune
             arguments:
@@ -58,6 +64,8 @@ spec:
                   value: "{{inputs.parameters.k8up-bucket}}"
                 - name: k8up-secret
                   value: "{{inputs.parameters.k8up-secret}}"
+                - name: keep-jobs
+                  value: "{{inputs.parameters.keep-jobs}}"
         - - name: post-k8up-check
             template: k8up-check
             arguments:
@@ -72,6 +80,8 @@ spec:
                   value: "{{inputs.parameters.k8up-bucket}}"
                 - name: k8up-secret
                   value: "{{inputs.parameters.k8up-secret}}"
+                - name: keep-jobs
+                  value: "{{inputs.parameters.keep-jobs}}"
     - name: k8up-check
       inputs:
         parameters:
@@ -80,6 +90,8 @@ spec:
           - name: k8up-endpoint
           - name: k8up-bucket
           - name: k8up-secret
+          - name: keep-jobs
+            value: "3"
       steps:
         - - name: create-check
             template: create-k8up-check
@@ -95,6 +107,8 @@ spec:
                   value: "{{inputs.parameters.k8up-bucket}}"
                 - name: k8up-secret
                   value: "{{inputs.parameters.k8up-secret}}"
+                - name: keep-jobs
+                  value: "{{inputs.parameters.keep-jobs}}"
         - - name: wait-for-check
             template: wait-for-k8up-resource
             arguments:
@@ -113,6 +127,8 @@ spec:
           - name: k8up-endpoint
           - name: k8up-bucket
           - name: k8up-secret
+          - name: keep-jobs
+            value: "3"
       steps:
         - - name: create-backup
             template: create-k8up-backup
@@ -128,6 +144,8 @@ spec:
                   value: "{{inputs.parameters.k8up-bucket}}"
                 - name: k8up-secret
                   value: "{{inputs.parameters.k8up-secret}}"
+                - name: keep-jobs
+                  value: "{{inputs.parameters.keep-jobs}}"
         - - name: wait-for-backup
             template: wait-for-k8up-resource
             arguments:
@@ -146,6 +164,8 @@ spec:
           - name: k8up-endpoint
           - name: k8up-bucket
           - name: k8up-secret
+          - name: keep-jobs
+            value: "3"
       steps:
         - - name: create-prune
             template: create-k8up-resource-prune
@@ -161,6 +181,8 @@ spec:
                   value: "{{inputs.parameters.k8up-bucket}}"
                 - name: k8up-secret
                   value: "{{inputs.parameters.k8up-secret}}"
+                - name: keep-jobs
+                  value: "{{inputs.parameters.keep-jobs}}"
         - - name: wait-for-prune
             template: wait-for-k8up-resource
             arguments:
@@ -179,6 +201,8 @@ spec:
           - name: k8up-endpoint
           - name: k8up-bucket
           - name: k8up-secret
+          - name: keep-jobs
+            value: "3"
       resource:
         action: apply
         manifest: |
@@ -202,6 +226,8 @@ spec:
                   name: "{{inputs.parameters.k8up-secret}}"
                   key: AWS_SECRET_ACCESS_KEY
             activeDeadlineSeconds: 36000
+            successfulJobsHistoryLimit: {{inputs.parameters.keep-jobs}}
+            failedJobsHistoryLimit: {{inputs.parameters.keep-jobs}}
             # Short, CPU-bursty job. 7d peak across all namespaces: 852m CPU /
             # 604MiB memory (twenty: 446m / 234MiB). Pinned so the namespace
             # LimitRange defaults (500m / 512Mi) never bind operator job pods.
@@ -227,6 +253,8 @@ spec:
           - name: k8up-endpoint
           - name: k8up-bucket
           - name: k8up-secret
+          - name: keep-jobs
+            value: "3"
       resource:
         action: apply
         manifest: |
@@ -250,6 +278,8 @@ spec:
                   name: "{{inputs.parameters.k8up-secret}}"
                   key: AWS_SECRET_ACCESS_KEY
             activeDeadlineSeconds: 36000
+            successfulJobsHistoryLimit: {{inputs.parameters.keep-jobs}}
+            failedJobsHistoryLimit: {{inputs.parameters.keep-jobs}}
             # restic with RESTIC_COMPRESSION=max is bursty: 7d peak across all
             # namespaces 3.87 cores / 1463MiB (servarr), 4MiB on incremental
             # runs (twenty). Pinned so namespace LimitRange defaults never bind.
@@ -275,6 +305,8 @@ spec:
           - name: k8up-endpoint
           - name: k8up-bucket
           - name: k8up-secret
+          - name: keep-jobs
+            value: "3"
       resource:
         action: apply
         manifest: |
@@ -298,6 +330,8 @@ spec:
                   name: "{{inputs.parameters.k8up-secret}}"
                   key: AWS_SECRET_ACCESS_KEY
             activeDeadlineSeconds: 36000
+            successfulJobsHistoryLimit: {{inputs.parameters.keep-jobs}}
+            failedJobsHistoryLimit: {{inputs.parameters.keep-jobs}}
             # 7d peak across all namespaces: 1.42 cores / 557MiB.
             resources:
               requests:

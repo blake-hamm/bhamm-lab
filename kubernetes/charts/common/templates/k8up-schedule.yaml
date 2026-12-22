@@ -36,4 +36,6 @@ spec:
                     value: k8up-backups
                   - name: k8up-secret
                     value: k8up
+                  - name: keep-jobs
+                    value: {{ .Values.k8up.keepJobs | default 3 | quote }}
 {{- end }}

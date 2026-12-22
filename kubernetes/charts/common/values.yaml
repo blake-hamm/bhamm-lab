@@ -22,6 +22,13 @@ tunnelBindings: []
 #         fqdn: docs.bhamm-lab.com
 # Velero Backup Configuration
 k8up:
+  # Completed job-history cap passed to the k8up Check/Backup/Prune CRs the
+  # backup CronWorkflow applies. Rendered as both successfulJobsHistoryLimit
+  # and failedJobsHistoryLimit so finished job pods are pruned (foreground
+  # cascade deletes their Jobs) and stop holding PVCs in Terminating.
+  # Restic snapshot retention (keepLast/keepDaily/keepWeekly/keepMonthly/
+  # keepYearly) is separate and unaffected.
+  keepJobs: 3
   backup:
     enabled: false
     schedule: "0 0 * * *"
