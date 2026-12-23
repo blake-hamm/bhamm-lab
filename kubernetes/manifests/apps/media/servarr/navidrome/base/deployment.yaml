@@ -1,0 +1,74 @@
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+  name: navidrome
+  namespace: servarr
+  labels:
+    app: navidrome
+  annotations:
+    argocd.argoproj.io/sync-wave: "22"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: navidrome
+  template:
+    metadata:
+      labels:
+        app: navidrome
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: "OnRootMismatch"
+      containers:
+        - name: navidrome
+          image: navidrome/navidrome:0.65.0
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+          ports:
+            - containerPort: 4537
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: 4537
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: 4537
+            initialDelaySeconds: 120
+            periodSeconds: 60
+            timeoutSeconds: 10
+            failureThreshold: 6
+          volumeMounts:
+            - name: navidrome-data
+              mountPath: /data
+            - name: media
+              mountPath: /media
+              readOnly: true
+          env:
+            - name: TZ
+              value: "America/Denver"
+            - name: ND_MUSICFOLDER
+              value: /media/music
+            - name: ND_DATAFOLDER
+              value: /data
+      volumes:
+        - name: navidrome-data
+          persistentVolumeClaim:
+            claimName: navidrome-data
+        - name: media
+          persistentVolumeClaim:
+            claimName: media

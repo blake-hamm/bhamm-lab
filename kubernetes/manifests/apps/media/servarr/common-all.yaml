@@ -65,6 +65,8 @@ spec:
             storageSize: 2Ti
             storageClassName: csi-cephfs-sc
             accessMode: ReadWriteMany
+          - name: navidrome-data
+          - name: lidarr-config
         k8up:
           backup:
             enabled: true
@@ -200,6 +202,31 @@ spec:
                   - name: jellyseerr
                     scheme: http
                     port: 5055
+          - enabled: true
+            name: navidrome
+            ingressClass: traefik-external
+            routes:
+              - kind: Rule
+                match: Host(`navidrome.bhamm-lab.com`)
+                middlewares:
+                  - name: default-headers
+                services:
+                  - name: navidrome
+                    scheme: http
+                    port: http
+          - enabled: true
+            name: lidarr
+            ingressClass: traefik-external
+            routes:
+              - kind: Rule
+                match: Host(`lidarr.bhamm-lab.com`)
+                middlewares:
+                  - name: default-headers
+                  - name: forwardauth-authelia
+                services:
+                  - name: lidarr
+                    scheme: http
+                    port: ui
   syncPolicy:
     syncOptions:
       - ApplyOutOfSyncOnly=true
