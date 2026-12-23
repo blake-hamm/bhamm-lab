@@ -45,6 +45,18 @@ spec:
               remoteRef:
                 key: /default/servarr
                 property: GLUETUN_API_KEY
+            - secretKey: romarr_api_key
+              remoteRef:
+                key: /default/servarr
+                property: romarr_api_key
+            - secretKey: romarr_password
+              remoteRef:
+                key: /default/servarr
+                property: romarr_password
+            - secretKey: romarr_oidc_client_secret
+              remoteRef:
+                key: /default/servarr
+                property: romarr_oidc_client_secret
         pvc:
           - name: radarr-config
           - name: cleanuparr-config
@@ -67,6 +79,7 @@ spec:
             accessMode: ReadWriteMany
           - name: navidrome-data
           - name: lidarr-config
+          - name: romarr-config
         k8up:
           backup:
             enabled: true
@@ -237,6 +250,19 @@ spec:
                   - name: forwardauth-authelia
                 services:
                   - name: lidarr
+                    scheme: http
+                    port: ui
+          - enabled: true
+            name: romarr
+            ingressClass: traefik-external
+            routes:
+              - kind: Rule
+                match: Host(`romarr.bhamm-lab.com`)
+                middlewares:
+                  # no forwardauth: ROMarr owns auth via native Authelia OIDC; API-key/local-owner logins must bypass the proxy gate
+                  - name: default-headers
+                services:
+                  - name: romarr
                     scheme: http
                     port: ui
   syncPolicy:

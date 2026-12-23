@@ -505,6 +505,27 @@ spec:
                   access_token_signed_response_alg: "none"
                   userinfo_signed_response_alg: "none"
                   token_endpoint_auth_method: "client_secret_basic"
+                - client_id: "romarr"
+                  client_name: "ROMarr"
+                  client_secret: "$pbkdf2-sha512$310000$6jyla3DsEwBuFkW08i8kdA$Adk9///4yKAs7eYwVGWd5VfG6DqVSjDhXMiaf8kRjqgeFjx1M7G.VoexbgBpJjHKEkcApL4S/0ifYVidrqcGzw"
+                  public: false
+                  authorization_policy: "two_factor"
+                  require_pkce: false
+                  pkce_challenge_method: ""
+                  redirect_uris:
+                    - "https://romarr.bhamm-lab.com/oidc/callback"
+                  scopes:
+                    - "openid"
+                    - "profile"
+                    - "email"
+                    - "groups"
+                  response_types:
+                    - "code"
+                  grant_types:
+                    - "authorization_code"
+                  access_token_signed_response_alg: "none"
+                  userinfo_signed_response_alg: "none"
+                  token_endpoint_auth_method: "client_secret_post"
   syncPolicy:
     syncOptions:
       - ApplyOutOfSyncOnly=true

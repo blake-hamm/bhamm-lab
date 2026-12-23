@@ -16,3 +16,4 @@ resources:
   - ./sabnzbd/base
   - ./navidrome/base
   - ./lidarr/base
+  - ./romarr/base

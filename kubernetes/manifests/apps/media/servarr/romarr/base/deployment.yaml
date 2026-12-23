@@ -1,0 +1,137 @@
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+  name: romarr
+  namespace: servarr
+  labels:
+    app: romarr
+  annotations:
+    argocd.argoproj.io/sync-wave: "22"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: romarr
+  template:
+    metadata:
+      labels:
+        app: romarr
+    spec:
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: "OnRootMismatch"
+      containers:
+        - name: romarr
+          image: ghcr.io/blizzhacker/romarr@sha256:730310d01e09a319b058361d74a341452e58cdac21acec939964cef5f9675039
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "1Gi"
+          ports:
+            - containerPort: 6868
+              name: ui
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: ui
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: ui
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: ui
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: romarr-config
+              mountPath: /config
+            - name: media
+              mountPath: /media
+            - name: downloads
+              mountPath: /downloads
+          env:
+            # Every-start settings: GitOps owns the pod runtime and the auth surface.
+            - name: ROMARR_PORT
+              value: "6868"
+            - name: ROMARR_DATA
+              value: /config/romarr.json
+            - name: DAT_PATH
+              value: /config/dats
+            - name: PUID
+              value: "1000"
+            - name: PGID
+              value: "1000"
+            - name: UMASK
+              value: "002"
+            - name: TZ
+              value: America/Denver
+            # Seed-only settings: ROMarr copies these into /config/romarr.json on
+            # first boot, then the state file is authoritative (k8up-backed).
+            # API keys are not seeded: enter the Prowlarr key in Settings -> Indexers
+            # and the SABnzbd key in Settings -> Download Clients after first login;
+            # they persist in /config/romarr.json on the k8up-backed romarr-config PVC.
+            - name: LIBRARY_KIND
+              value: folder
+            - name: LIBRARY_PATH
+              value: /media/roms
+            - name: PROWLARR_URL
+              value: http://prowlarr.servarr:9696
+            - name: SABNZBD_URL
+              value: http://sabnzbd.servarr:8080
+            - name: SABNZBD_CATEGORY
+              value: romarr
+            # Native Authelia OIDC: read on every start, environment wins over
+            # stored settings. ROMARR_AUTH stays unset (password/key gate on):
+            # OIDC roles reject "disabled"/"forward", and ROMARR_TRUSTED_PROXIES
+            # is only for forward-mode header SSO, not OIDC.
+            - name: ROMARR_OIDC_ENABLED
+              value: "true"
+            - name: ROMARR_OIDC_ISSUER
+              value: https://auth.bhamm-lab.com
+            - name: ROMARR_OIDC_CLIENT_ID
+              value: romarr
+            - name: ROMARR_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: servarr-external-secret
+                  key: romarr_oidc_client_secret
+            - name: ROMARR_OIDC_SCOPES
+              value: openid profile email groups
+            - name: ROMARR_OIDC_ROLE_GROUPS
+              value: '{"admin":"admin"}'
+            - name: ROMARR_OIDC_DISPLAY_NAME
+              value: Authelia
+            # Local owner claim so the first boot is never unclaimed.
+            - name: ROMARR_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: servarr-external-secret
+                  key: romarr_api_key
+            - name: ROMARR_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: servarr-external-secret
+                  key: romarr_password
+      volumes:
+        - name: romarr-config
+          persistentVolumeClaim:
+            claimName: romarr-config
+        - name: media
+          persistentVolumeClaim:
+            claimName: media
+        - name: downloads
+          persistentVolumeClaim:
+            claimName: downloads
