@@ -143,6 +143,8 @@ spec:
               claims_policies:
                 grafana:
                   id_token: ["email", "name", "groups", "preferred_username"]
+                romarr:
+                  id_token: ["groups"]
               enabled: true
               authorization_policies:
                 policy_name:
@@ -507,6 +509,7 @@ spec:
                   token_endpoint_auth_method: "client_secret_basic"
                 - client_id: "romarr"
                   client_name: "ROMarr"
+                  claims_policy: "romarr"
                   client_secret: "$pbkdf2-sha512$310000$6jyla3DsEwBuFkW08i8kdA$Adk9///4yKAs7eYwVGWd5VfG6DqVSjDhXMiaf8kRjqgeFjx1M7G.VoexbgBpJjHKEkcApL4S/0ifYVidrqcGzw"
                   public: false
                   authorization_policy: "two_factor"
