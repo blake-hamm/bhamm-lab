@@ -166,6 +166,16 @@ data:
         icon: hl-radarr
         url: https://radarr.bhamm-lab.com/
         statusCheckAcceptCodes: '401'
+      - title: Lidarr
+        description: Visit lidarr
+        icon: hl-lidarr
+        url: https://lidarr.bhamm-lab.com/
+        statusCheckAcceptCodes: '401'
+      - title: Navidrome
+        description: Visit navidrome
+        icon: hl-navidrome
+        url: https://navidrome.bhamm-lab.com/
+        statusCheckAcceptCodes: '401'
       - title: Prowlarr
         description: Visit prowlarr
         icon: hl-prowlarr

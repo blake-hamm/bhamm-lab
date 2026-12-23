@@ -24,9 +24,31 @@ spec:
         runAsGroup: 1000
         fsGroup: 1000
         fsGroupChangePolicy: "OnRootMismatch"
+      initContainers:
+        # 0.66.0 rewrites the database date formats, so take one copy of the 0.65.0 database before the new image opens it; later starts skip once the marker exists
+        - name: pre-upgrade-db-backup
+          image: navidrome/navidrome:0.65.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              if [ ! -f /data/navidrome.db ] || [ -f /data/backups/.pre-0.66.0 ]; then
+                exit 0
+              fi
+              mkdir -p /data/backups
+              /app/navidrome backup create --backup-dir /data/backups
+              touch /data/backups/.pre-0.66.0
+          env:
+            - name: ND_DATAFOLDER
+              value: /data
+          volumeMounts:
+            - name: navidrome-data
+              mountPath: /data
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
       containers:
         - name: navidrome
-          image: navidrome/navidrome:0.65.0
+          image: navidrome/navidrome:0.66.0
           resources:
             requests:
               cpu: "100m"
@@ -65,6 +87,11 @@ spec:
               value: /media/music
             - name: ND_DATAFOLDER
               value: /data
+            # Traefik reaches Navidrome from pod IPs in the cluster pod CIDR; trusting the whole range accepts the Authelia-set Remote-User header in-cluster, at the cost that any in-cluster pod can assert a user
+            - name: ND_EXTAUTH_TRUSTEDSOURCES
+              value: "10.244.0.0/16"
+            - name: ND_EXTAUTH_LOGOUTURL
+              value: https://auth.bhamm-lab.com/logout
       volumes:
         - name: navidrome-data
           persistentVolumeClaim:

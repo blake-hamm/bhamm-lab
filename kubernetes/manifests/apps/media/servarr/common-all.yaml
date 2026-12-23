@@ -207,8 +207,20 @@ spec:
             ingressClass: traefik-external
             routes:
               - kind: Rule
-                match: Host(`navidrome.bhamm-lab.com`)
+                match: Host(`navidrome.bhamm-lab.com`) && !PathPrefix(`/rest/`) && !PathPrefix(`/share/`)
                 middlewares:
+                  - name: strip-remote-user
+                  - name: default-headers
+                  - name: forwardauth-authelia
+                services:
+                  - name: navidrome
+                    scheme: http
+                    port: http
+              - kind: Rule
+                # Subsonic clients and public share links authenticate with Navidrome itself; the web app only reaches /rest/ with credentials handed out by the protected page load
+                match: Host(`navidrome.bhamm-lab.com`) && (PathPrefix(`/rest/`) || PathPrefix(`/share/`))
+                middlewares:
+                  - name: strip-remote-user
                   - name: default-headers
                 services:
                   - name: navidrome

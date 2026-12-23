@@ -52,3 +52,17 @@ spec:
       - 'Remote-Groups'
       - 'Remote-Email'
       - 'Remote-Name'
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-remote-user
+  namespace: traefik
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    argocd.argoproj.io/sync-wave: "15"
+spec:
+  headers:
+    # Drop any client-supplied Remote-User before forwardAuth adds the verified one; default-headers does not remove it
+    customRequestHeaders:
+      Remote-User: ""
