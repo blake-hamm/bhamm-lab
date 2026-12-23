@@ -1,0 +1,48 @@
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+  name: maintainerr
+  namespace: servarr
+  labels:
+    app: maintainerr
+  annotations:
+    argocd.argoproj.io/sync-wave: "22"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: maintainerr
+  template:
+    metadata:
+      labels:
+        app: maintainerr
+    spec:
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: "OnRootMismatch"
+      containers:
+        - name: maintainerr
+          image: ghcr.io/maintainerr/maintainerr:3.34.0
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          ports:
+            - containerPort: 6246
+          volumeMounts:
+            - name: maintainerr-config
+              mountPath: /opt/data
+          env:
+            - name: TZ
+              value: "America/Denver"
+            - name: TELEMETRY
+              value: "off"
+      volumes:
+        - name: maintainerr-config
+          persistentVolumeClaim:
+            claimName: maintainerr-config

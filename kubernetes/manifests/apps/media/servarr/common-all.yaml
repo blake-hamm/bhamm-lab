@@ -67,6 +67,7 @@ spec:
             accessMode: ReadWriteMany
           - name: navidrome-data
           - name: lidarr-config
+          - name: maintainerr-config
         k8up:
           backup:
             enabled: true
@@ -225,6 +226,20 @@ spec:
                   - name: forwardauth-authelia
                 services:
                   - name: lidarr
+                    scheme: http
+                    port: ui
+          # No built-in authentication upstream and no forwardauth in front of
+          # it, so this host stays LAN-only: no TunnelBinding is created for it.
+          - enabled: true
+            name: maintainerr
+            ingressClass: traefik-external
+            routes:
+              - kind: Rule
+                match: Host(`maintainerr.bhamm-lab.com`)
+                middlewares:
+                  - name: default-headers
+                services:
+                  - name: maintainerr
                     scheme: http
                     port: ui
   syncPolicy:
