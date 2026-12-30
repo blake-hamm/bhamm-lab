@@ -24,7 +24,7 @@ spec:
         fsGroupChangePolicy: "OnRootMismatch"
       containers:
         - name: cleanuparr
-          image: ghcr.io/cleanuparr/cleanuparr:2.9.15
+          image: ghcr.io/cleanuparr/cleanuparr:2.11.5
           resources:
             requests:
               cpu: "50m"
