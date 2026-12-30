@@ -529,6 +529,27 @@ spec:
                   access_token_signed_response_alg: "none"
                   userinfo_signed_response_alg: "none"
                   token_endpoint_auth_method: "client_secret_post"
+                - client_id: "cleanuparr"
+                  client_name: "Cleanuparr"
+                  client_secret: "$pbkdf2-sha512$310000$mdC0ypRE8LAQvbt6nuZlLg$vFLE0pO57FPpgP3lEOU19p77enzw/GEXsbNAvYSYJE1YoqgU0PK/.s5pxTyd2VE3N0VgSHcusgzqQNLYNvGPqQ"
+                  public: false
+                  authorization_policy: "two_factor"
+                  require_pkce: true
+                  pkce_challenge_method: "S256"
+                  redirect_uris:
+                    - "https://cleanuparr.bhamm-lab.com/api/auth/oidc/callback"
+                    - "https://cleanuparr.bhamm-lab.com/api/account/oidc/link/callback"
+                  scopes:
+                    - "openid"
+                    - "profile"
+                    - "email"
+                  response_types:
+                    - "code"
+                  grant_types:
+                    - "authorization_code"
+                  access_token_signed_response_alg: "none"
+                  userinfo_signed_response_alg: "none"
+                  token_endpoint_auth_method: "client_secret_post"
   syncPolicy:
     syncOptions:
       - ApplyOutOfSyncOnly=true
