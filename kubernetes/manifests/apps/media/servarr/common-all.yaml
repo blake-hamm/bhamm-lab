@@ -184,8 +184,8 @@ spec:
               - kind: Rule
                 match: Host(`cleanuparr.bhamm-lab.com`)
                 middlewares:
+                  # no forwardauth: Cleanuparr owns auth via native Authelia OIDC; the app's own login is the gate
                   - name: default-headers
-                  - name: forwardauth-authelia
                 services:
                   - name: cleanuparr
                     scheme: http
