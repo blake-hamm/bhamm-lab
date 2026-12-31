@@ -31,18 +31,18 @@ spec:
           command: ["/bin/sh", "-c"]
           args:
             - |
-              if [ ! -f /data/navidrome.db ] || [ -f /data/backups/.pre-0.66.0 ]; then
+              if [ ! -f /var/lib/navidrome/navidrome.db ] || [ -f /var/lib/navidrome/backups/.pre-0.66.0 ]; then
                 exit 0
               fi
-              mkdir -p /data/backups
-              /app/navidrome backup create --backup-dir /data/backups
-              touch /data/backups/.pre-0.66.0
+              mkdir -p /var/lib/navidrome/backups
+              /app/navidrome backup create --backup-dir /var/lib/navidrome/backups
+              touch /var/lib/navidrome/backups/.pre-0.66.0
           env:
             - name: ND_DATAFOLDER
-              value: /data
+              value: /var/lib/navidrome
           volumeMounts:
             - name: navidrome-data
-              mountPath: /data
+              mountPath: /var/lib/navidrome
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
@@ -75,8 +75,10 @@ spec:
             timeoutSeconds: 10
             failureThreshold: 6
           volumeMounts:
+            # navidrome-data holds the DB/cache only; it lives off /data so the
+            # consolidated servarr /data tree can take that mount path later
             - name: navidrome-data
-              mountPath: /data
+              mountPath: /var/lib/navidrome
             - name: media
               mountPath: /media
               readOnly: true
@@ -86,7 +88,7 @@ spec:
             - name: ND_MUSICFOLDER
               value: /media/music
             - name: ND_DATAFOLDER
-              value: /data
+              value: /var/lib/navidrome
             # Traefik reaches Navidrome from pod IPs in the cluster pod CIDR; trusting the whole range accepts the Authelia-set Remote-User header in-cluster, at the cost that any in-cluster pod can assert a user
             - name: ND_EXTAUTH_TRUSTEDSOURCES
               value: "10.244.0.0/16"

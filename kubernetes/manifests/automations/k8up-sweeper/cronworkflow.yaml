@@ -1,0 +1,166 @@
+# Monthly sweeper for dead k8up restic snapshot groups.
+#
+# The k8up Prune CR only knows keepLast/keepDaily/keepWeekly/keepMonthly/keepYearly
+# count rules, applied per (host, paths) group, and restic refuses to empty a group
+# under a policy. Once a PVC (or its whole namespace) is deleted, its group stops
+# being pruned and keeps its newest snapshots in the repository forever. This
+# workflow reads the repository out of band and removes whole dead groups by
+# explicit snapshot ID:
+#   - a group is a candidate only when its newest snapshot is at least
+#     min_orphan_age_days old AND no live PVC matches the group's `<namespace>/<pvc>`
+#   - a live PVC with an old group is reported as STALE-LIVE-BACKUP and never
+#     deleted (a broken backup schedule is not an orphan)
+#   - dry_run defaults to "true"; set the workflow parameter to "false" to arm it
+#   - deletions leave Ceph RGW here and propagate RGW -> Garage -> B2 on the next
+#     weekly rclone sync
+# The nightly per-namespace backups and prunes are untouched. Lives in `monitor`
+# where the common chart already renders the k8up ExternalSecret (Vault
+# /core/k8up + /core/ceph) and the argo-workflow service account.
+apiVersion: argoproj.io/v1alpha1
+kind: CronWorkflow
+metadata:
+  name: k8up-orphan-sweeper
+  namespace: monitor
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  # 1st of the month, 05:00 local: clear of the 00:00 nightly k8up backups and the
+  # Sunday 01:00 rclone sync; --retry-lock covers any overlap that still happens.
+  schedules:
+    - "0 5 1 * *"
+  timezone: America/Denver
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  workflowSpec:
+    serviceAccountName: argo-workflow
+    entrypoint: main
+    activeDeadlineSeconds: 43200
+    arguments:
+      parameters:
+        - name: dry_run
+          value: "true"
+        - name: min_orphan_age_days
+          value: "45"
+    templates:
+      - name: main
+        steps:
+          - - name: list-pvcs
+              template: list-pvcs
+          - - name: sweep-groups
+              template: sweep-groups
+              arguments:
+                parameters:
+                  - name: live-pvcs
+                    value: "{{steps.list-pvcs.outputs.result}}"
+                  - name: dry_run
+                    value: "{{workflow.parameters.dry_run}}"
+                  - name: min_orphan_age_days
+                    value: "{{workflow.parameters.min_orphan_age_days}}"
+      - name: list-pvcs
+        script:
+          image: alpine/kubectl:1.36.2
+          command: ["/bin/sh", "-c"]
+          source: |
+            set -eu
+            kubectl get pvc -A -o jsonpath='{range .items[*]}{.metadata.namespace}{"/"}{.metadata.name}{","}{end}' | sed 's/,$//'
+      - name: sweep-groups
+        inputs:
+          parameters:
+            - name: live-pvcs
+            - name: dry_run
+            - name: min_orphan_age_days
+        container:
+          image: restic/restic:0.19.1
+          env:
+            - name: RESTIC_REPOSITORY
+              value: s3:http://external-rgw.ceph.svc.cluster.local:80/k8up-backups
+            - name: RESTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: k8up
+                  key: repo-password
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: k8up
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: k8up
+                  key: AWS_SECRET_ACCESS_KEY
+            - name: LIVE_PVCS
+              value: "{{inputs.parameters.live-pvcs}}"
+            - name: DRY_RUN
+              value: "{{inputs.parameters.dry_run}}"
+            - name: MIN_ORPHAN_AGE_DAYS
+              value: "{{inputs.parameters.min_orphan_age_days}}"
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              apk add --no-cache python3
+              restic snapshots --json > /tmp/snapshots.json
+              python3 - <<'PY'
+              import json, os, subprocess, datetime
+
+              snaps = json.load(open('/tmp/snapshots.json'))
+              live = {x for x in os.environ.get('LIVE_PVCS', '').split(',') if x}
+              dry_run = os.environ.get('DRY_RUN', 'true').lower() != 'false'
+              min_age = float(os.environ.get('MIN_ORPHAN_AGE_DAYS', '45'))
+              now = datetime.datetime.now(datetime.timezone.utc)
+
+              def parse(ts):
+                  return datetime.datetime.fromisoformat(ts.replace('Z', '+00:00'))
+
+              # restic forget groups by (hostname, sorted paths) by default; the
+              # sweeper must use the exact same key or it would split groups
+              groups = {}
+              for s in snaps:
+                  key = (s.get('hostname') or '', tuple(sorted(s.get('paths') or [])))
+                  groups.setdefault(key, []).append(s)
+
+              print('snapshots=%d groups=%d live_pvcs=%d' % (len(snaps), len(groups), len(live)))
+
+              delete_ids = []
+              for (host, paths), ss in sorted(groups.items()):
+                  ss.sort(key=lambda x: x['time'])
+                  newest = ss[-1]
+                  pvc = os.path.basename(paths[0].rstrip('/')) if paths else '?'
+                  live_key = f'{host}/{pvc}'
+                  age = (now - parse(newest['time'])).total_seconds() / 86400.0
+                  if age < min_age:
+                      continue
+                  if live_key in live:
+                      print(f'STALE-LIVE-BACKUP host={host} pvc={pvc} count={len(ss)} '
+                            f'newest={newest["time"]} age_days={age:.1f} paths={",".join(paths)} '
+                            f'-- not deleting (PVC still exists)')
+                      continue
+                  ids = [s['id'] for s in ss]
+                  delete_ids.extend(ids)
+                  print(f'ORPHAN host={host} pvc={pvc} count={len(ss)} newest={newest["time"]} '
+                        f'age_days={age:.1f} paths={",".join(paths)} ids={len(ids)}')
+
+              if not delete_ids:
+                  print('nothing to delete')
+                  raise SystemExit(0)
+
+              cmd = ['restic', 'forget', '--retry-lock', '30m']
+              if dry_run:
+                  cmd.append('--dry-run')
+                  print(f'DRY RUN: would remove {len(delete_ids)} snapshots')
+              else:
+                  cmd.append('--prune')
+              cmd.extend(delete_ids)
+              print('running:', ' '.join(cmd[:6] + ['<ids...>']))
+              subprocess.run(cmd, check=True)
+              PY
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: "2"
+            memory: 1Gi

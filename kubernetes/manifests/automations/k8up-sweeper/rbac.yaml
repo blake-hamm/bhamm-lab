@@ -1,0 +1,29 @@
+# Cluster-scoped PVC read access for the k8up orphan sweeper: the sweep has to
+# decide whether a snapshot group's PVC still exists anywhere in the cluster.
+# The workflow itself runs in `monitor` as argo-workflow (service account and
+# k8up secret rendered there by the common chart).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: k8up-orphan-sweeper-pvc-reader
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+rules:
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: k8up-orphan-sweeper-pvc-reader
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+subjects:
+  - kind: ServiceAccount
+    name: argo-workflow
+    namespace: monitor
+roleRef:
+  kind: ClusterRole
+  name: k8up-orphan-sweeper-pvc-reader
+  apiGroup: rbac.authorization.k8s.io
