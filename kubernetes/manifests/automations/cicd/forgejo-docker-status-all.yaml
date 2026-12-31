@@ -126,6 +126,7 @@ spec:
               data = json.dumps(payload).encode() if payload is not None else None
               req = urllib.request.Request(API + path, data=data, method=method)
               req.add_header('Authorization', 'token ' + os.environ.get('CODEBERG_TOKEN', ''))
+              req.add_header('User-Agent', 'bhamm-lab-argo-ci/1.0 (contact: blake.j.hamm@gmail.com)')
               req.add_header('Content-Type', 'application/json')
               try:
                   with urllib.request.urlopen(req, timeout=60) as resp:
@@ -164,6 +165,8 @@ spec:
               else:
                   spec = 'main...%s' % after
               req = urllib.request.Request(COMPARE + spec)
+              req.add_header('Authorization', 'token ' + os.environ.get('CODEBERG_TOKEN', ''))
+              req.add_header('User-Agent', 'bhamm-lab-argo-ci/1.0 (contact: blake.j.hamm@gmail.com)')
               try:
                   with urllib.request.urlopen(req, timeout=30) as resp:
                       changed = json.load(resp)

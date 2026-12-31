@@ -183,6 +183,11 @@ spec:
                       env:
                         - name: AFTER_SHA
                           value: "{{inputs.parameters.after}}"
+                        - name: CODEBERG_TOKEN
+                          valueFrom:
+                            secretKeyRef:
+                              name: argo-external-secret
+                              key: renovate-token
                       resources:
                         requests:
                           cpu: 100m
@@ -197,6 +202,7 @@ spec:
                         import urllib.request
 
                         COMPARE_URL = 'https://codeberg.org/api/v1/repos/blake-hamm/bhamm-lab/compare/main...'
+                        UA = 'bhamm-lab-argo-ci/1.0 (contact: blake.j.hamm@gmail.com)'
 
                         with open('/tmp/input.json', 'r') as f:
                             commits = json.load(f)
@@ -222,7 +228,11 @@ spec:
                             # paths through the Codeberg compare API (the mirror's own endpoint 404s).
                             url = COMPARE_URL + os.environ['AFTER_SHA']
                             try:
-                                with urllib.request.urlopen(url, timeout=30) as resp:
+                                req = urllib.request.Request(url, headers={
+                                    'User-Agent': UA,
+                                })
+                                req.add_header('Authorization', 'token ' + os.environ.get('CODEBERG_TOKEN', ''))
+                                with urllib.request.urlopen(req, timeout=30) as resp:
                                     changed = json.load(resp)
                             except Exception as exc:
                                 sys.exit('ERROR: compare request failed for %s: %s' % (url, exc))
