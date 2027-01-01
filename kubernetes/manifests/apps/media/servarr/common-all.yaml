@@ -77,6 +77,10 @@ spec:
             storageSize: 2Ti
             storageClassName: csi-cephfs-sc
             accessMode: ReadWriteMany
+          - name: data
+            storageSize: 2Ti
+            storageClassName: csi-cephfs-sc
+            accessMode: ReadWriteMany
           - name: navidrome-data
           - name: lidarr-config
           - name: romarr-config
