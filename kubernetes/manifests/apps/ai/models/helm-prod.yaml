@@ -925,10 +925,11 @@ spec:
               storage: "200Gi"
             image:
               repository: ghcr.io/peonist-ai/halogen-flash-server
-              # Pinned deliberately (upstream's own guidance). 0.23.2 is the
-              # pin (0.23.3 exists; not taken in this change); the v2
-              # checkpoint stays the default and Flash-Next's engine is
-              # unchanged since 0.21.0. What moved between 0.16.2 and here:
+              # Pinned deliberately (upstream's own guidance). 0.27.1 is the
+              # pin; the v2 checkpoint stays the default, and every release
+              # from 0.23.12 to 0.27.1 reports the speed and replies of
+              # halogen's own models unchanged. What moved between 0.16.2
+              # and here:
               # the concurrency mode is the default since 0.20.7 (a
               # temperature-0 reply no longer varies with concurrency; the
               # wording differs from 0.16.2's, same measured quality —
@@ -937,7 +938,7 @@ spec:
               # ROCm 10.1 in 0.20.0 (check host driver/firmware before the
               # first start), and a thinking budget closes one token earlier
               # as of 0.23.0 (the documented bound, not a regression).
-              tag: 0.23.11
+              tag: 0.27.1
             nodeSelector:
               kubernetes.io/hostname: prod-talos-worker-tail
             # Halogen pins the checkpoint into GPU-registered memory; the K8s
