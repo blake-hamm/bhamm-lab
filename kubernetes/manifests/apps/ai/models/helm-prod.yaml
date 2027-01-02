@@ -595,7 +595,7 @@ spec:
               storage: "150Gi"
             image:
               repository: ghcr.io/gufo-org/toolboxes/gufo-runtime
-              tag: 0.44.0
+              tag: 0.46.0
             nodeSelector:
               kubernetes.io/hostname: prod-talos-worker-nose
             # ROCm GPU memory mapping locks (mlock) host memory. The K8s
