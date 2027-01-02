@@ -96,7 +96,7 @@ spec:
                   stream_timeout: 1800
               - model_name: worker
                 litellm_params:
-                  model: openrouter/deepseek/deepseek-v4.1-flash-1017
+                  model: openrouter/deepseek/deepseek-v4.1-flash-1214
                   api_key: os.environ/OPENROUTER_API_KEY
                   reasoning_effort: low
                   order: 2
